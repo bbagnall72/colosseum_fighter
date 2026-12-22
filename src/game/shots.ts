@@ -1,11 +1,11 @@
-import { Bone, DynamicDrawUsage, InstancedMesh, Matrix4, Quaternion, Scene, Vector3 } from 'three';
+import { DynamicDrawUsage, InstancedMesh, Matrix4, Object3D, Quaternion, Scene, Vector3 } from 'three';
 import { charMaterial } from '../core/kit';
 import { lookQuat, range, UP, v3 } from '../core/util';
 import { arrowGeometry, dartGeometry } from '../models/weapons';
 import type { Enemy } from '../enemies/base';
 import type { Game } from './game';
 
-interface Shot { on: boolean; stuck: boolean; pos: Vector3; vel: Vector3; q: Quaternion; life: number; dmg: number; bone: Bone | null; m: Matrix4; owner: Enemy | null; spin: number; dead: boolean; }
+interface Shot { on: boolean; stuck: boolean; pos: Vector3; vel: Vector3; q: Quaternion; life: number; dmg: number; bone: Object3D | null; m: Matrix4; owner: { gone: boolean } | null; spin: number; dead: boolean; }
 const mk = (): Shot => ({ on: false, stuck: false, pos: v3(), vel: v3(), q: new Quaternion(), life: 0, dmg: 0, bone: null, m: new Matrix4(), owner: null, spin: 0, dead: false });
 const _m = new Matrix4(), _n = v3(), _p = v3(), _d = v3(), ONE = v3(1, 1, 1), ZERO = new Matrix4().makeScale(0, 0, 0), _q = new Quaternion();
 
@@ -28,7 +28,8 @@ export class Shots {
         if (!s.dead) { let best: Enemy | null = null; for (const e of g.enemies) { if (!e.alive) continue; if (e.pos.distanceTo(s.pos) > 4 + s.vel.length() * dt) continue; const v = e.touch(s.pos, _n, 0.035, _p); if (!v) continue; best = e; const r = e.hit({ dmg: s.dmg, dir: _d.copy(s.vel).normalize().clone(), point: _p.clone(), kind: 'arrow', vol: v });
             if (r === 'clang') { g.clang(_p, e); s.dead = true; s.life = 2; _n.copy(_p).addScaledVector(_d, -0.12); s.vel.multiplyScalar(-0.16); s.vel.x += range(-1.5, 1.5); s.vel.y = range(1.5, 3); s.vel.z += range(-1.5, 1.5); s.spin = range(9, 16); }
             else if (r === 'hurt') { g.audio.play('thunk', _p, 1.1); g.audio.play(e.kind === 'sky' ? 'wood' : 'hit', _p, 0.8); g.fx.burst(_p, '#ffe6b0', 10, 2.6, 0.05, 0.4, 6); g.stats.arrowHits++; s.pos.copy(_p).addScaledVector(_d, 0.1); lookQuat(s.vel, UP, s.q); s.bone = v.bone; s.owner = e; s.life = 6; _m.compose(s.pos, s.q, ONE); s.m.copy(v.bone.matrixWorld).invert().multiply(_m); }
-            else best = null; if (best) break; } if (best && s.bone) { this.am.setMatrixAt(i, _m); return; } }
+            else best = null; if (best) break; } if (best && s.bone) { this.am.setMatrixAt(i, _m); return; }
+          const fan = best ? null : g.arena.fans?.hit(s.pos, _n, g); if (fan) { g.onFan(); fan.o.updateMatrix(); s.pos.copy(fan.o.position); s.pos.y += 0.5; lookQuat(s.vel, UP, s.q); s.bone = fan.o; s.owner = fan; s.life = 12; _m.compose(s.pos, s.q, ONE); s.m.copy(fan.o.matrix).invert().multiply(_m); this.am.setMatrixAt(i, _m); return; } }
         s.pos.copy(_n); if (s.dead) { s.q.premultiply(_q.setFromAxisAngle(_d.set(1, 0, 0), s.spin * dt)); if (s.pos.y < 0.03) { s.pos.y = 0.03; s.vel.set(0, 0, 0); s.spin = 0; } } else { lookQuat(s.vel, UP, s.q); if (g.arena.blocked(s.pos)) { s.stuck = true; s.life = 5; g.audio.play('thunk', s.pos, 0.6); g.fx.puff(s.pos, g.arena.T.dust, 3, 0.5, 0.2, 0.5); } else if (Math.random() < dt * 50) g.fx.mote(s.pos, _d.set(0, 0, 0), '#ffdf9a', 0.035, 0.25); }
       }
       this.am.setMatrixAt(i, _m.compose(s.pos, s.q, ONE));

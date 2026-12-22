@@ -1,3 +1,4 @@
+import type { Cover } from '../arenas/arena';
 import type { Round } from '../arenas/nav';
 import { Color, Vector3 } from 'three';
 import type { LoopHandle } from '../core/audio';
@@ -192,22 +193,47 @@ export class SkyBeast extends Enemy {
     const d = _a.length(); if (this.over && d < 1.5) { this.entering = false; this.set('fly'); return; } _a.multiplyScalar((this.over ? clamp(d * 1.3, 2.6, 9) : 7) / Math.max(d, 0.01));
     const k = this.over ? 3 : 8; this.vel.x = damp(this.vel.x, _a.x, k, dt); this.vel.y = damp(this.vel.y, _a.y, k, dt); this.vel.z = damp(this.vel.z, _a.z, k, dt); this.face(this.g.player.head, 5, dt); this.loop.set(this.pos, 0.6, 1.1 + 0.12 * Math.sin(this.t * 3));
   }
-  /** Picks a new spot to hover, trying to stay where the player can see and shoot it. */
-  private pick() { for (let i = 0; i < 6; i++) { this.choose(); if (!this.hidden()) return; } }
-  private hidden() { const p = this.g.player.head, dx = this.goal.x - p.x, dz = this.goal.z - p.z, l = Math.hypot(dx, dz) || 1; return this.g.arena.obstacles.some((o) => { const t = clamp(((o.x - p.x) * dx + (o.z - p.z) * dz) / (l * l)); return t > 0 && t < 1 && Math.hypot(p.x + dx * t - o.x, p.z + dz * t - o.z) < o.r + 0.5; }); }
+  private cover: Cover | null = null; private side = rnd() < 0.5 ? -1 : 1; private uses = 0; private seen = true;
+  /** False while something stands between it and the player. */
+  get exposed() { return this.seen; }
+  private angle(c: { x: number; z: number }) { const p = this.g.player.head; return Math.abs(wrapAngle(Math.atan2(c.x - p.x, c.z - p.z) - this.g.frontAngle(0))); }
+  /** Claims a free piece of cover in front of the player, or picks a spot in the open if there is none. */
+  private pick() {
+    const p = this.g.player.head; let best: Cover | null = null, k = 1e9; for (const c of this.g.arena.covers) { if (c.by && (c.by as Enemy) !== this && c.by.alive && !c.by.gone) continue; const d = Math.hypot(c.x - p.x, c.z - p.z), a = this.angle(c); if (d < 4 || d > 17 || a > 1.25 || !this.canPeek(c)) continue; const s = Math.abs(d - 9) * 0.12 + a * 0.7 + rnd() * 1.8 + (c === this.cover ? 1.5 : 0); if (s < k) { k = s; best = c; } }
+    if (this.cover?.by === this) this.cover.by = null; this.cover = best; this.uses = 0; if (best) { best.by = this; this.hover(0); } else this.choose();
+  }
+  /** Puts the goal behind the cover as seen by the player, or beside it when k is -1 or 1, or above it when k is 2. */
+  private hover(k: number) {
+    const c = this.cover!, p = this.g.player.head, dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, mid = c.y1 - c.y0 > 1.6 ? c.y1 - 0.85 : (c.y0 + c.y1) / 2 - 0.1, back = k === 0 ? c.r + 0.75 : 0.25, off = Math.abs(k) === 1 ? k * (c.r + 0.85) : 0, y = k === 2 ? c.y1 + 0.8 : mid; this.goal.set(c.x + ux * back - uz * off, 0, c.z + uz * back + ux * off); const R = this.g.arena.R + 4.6, l = Math.hypot(this.goal.x, this.goal.z); if (l > R) this.goal.multiplyScalar(R / l);
+    this.goal.y = clamp(p.y + ((y - p.y) * (d + back)) / d, Math.max(2.1, this.g.arena.tier(Math.min(l, R)) + (k ? 1.25 : 0.5)), 9.5);
+  }
+  /** Which side to peek out on: the last one, the other one, or over the top. */
+  private peek(): boolean { for (const k of [this.side, -this.side, 2]) { this.hover(k); if (!this.g.arena.hides(this.g.player.head, this.goal)) { if (k !== 2) this.side = k; return true; } } return false; }
+  /** Could it see the player from beside this piece of cover, or is there something else in between? */
+  canPeek(c: Cover) { const was = this.cover, side = this.side; _p.copy(this.goal); this.cover = c; const ok = this.peek(); this.cover = was; this.side = side; this.goal.copy(_p); return ok; }
   private choose() { const a = this.g.frontAngle(range(-1, 1)), r = range(5.5, 8.5), p = this.g.player.head; this.goal.set(p.x + Math.sin(a) * r, range(3.1, 4.9), p.z + Math.cos(a) * r); const l = Math.hypot(this.goal.x, this.goal.z), R = this.g.arena.R - 1.2; if (l > R) { this.goal.x *= R / l; this.goal.z *= R / l; } for (const e of this.g.enemies) if (e !== this && e instanceof SkyBeast && e.alive && e.goal.distanceTo(this.goal) < 2) this.goal.y = this.goal.y > 4 ? this.goal.y - 1.4 : this.goal.y + 1.3; this.want = range(3, 6); }
   think(dt: number) {
-    if (this.entering) return this.flyIn(dt); const g = this.g, p = g.player.head; this.want -= dt; if (this.want < 0 && this.state !== 'aim') this.pick();
-    _a.subVectors(this.goal, this.pos); const d = _a.length(); _a.multiplyScalar(Math.min(2.6, d * 1.1) / Math.max(d, 0.01)); _a.y += Math.sin(this.t * 2.1) * 0.25; if (this.stagger > 0) _a.multiplyScalar(-0.2);
-    this.vel.x = damp(this.vel.x, _a.x, 2.2, dt); this.vel.y = damp(this.vel.y, _a.y, 2.2, dt); this.vel.z = damp(this.vel.z, _a.z, 2.2, dt); this.face(p, 3.5, dt); this.kick = damp(this.kick, 0, 9, dt);
-    this.next -= dt; if (this.state !== 'aim' && this.next < 0 && d < 3.5 && this.stagger <= 0) { this.set('aim'); this.shots = 2 + Math.floor(rnd() * 2); g.audio.play('draw', this.pos, 0.7, 1.6); }
+    if (this.entering) return this.flyIn(dt); const g = this.g, p = g.player.head, S = this.state, A = g.arena; this.seen = !A.hides(p, this.pos); let fast = 3.6;
+    if (this.cover) {
+      const lost = this.angle(this.cover) > 1.7 || Math.hypot(this.cover.x - p.x, this.cover.z - p.z) < 3;
+      if (S === 'hide') { this.hover(0); if (lost) { this.pick(); this.set('fly'); } else if (this.st > this.next && this.stagger <= 0) { if (this.peek()) this.set('peek'); else { this.pick(); this.set('fly'); } } }
+      else if (S === 'peek') { if (this.seen && (this.pos.distanceTo(this.goal) < 0.45 || this.st > 1.6)) this.draw(); else if (this.st > 2.6) { this.side *= -1; this.pick(); this.set('fly'); } }
+      else if (S !== 'aim') { if (lost) this.pick(); if (this.cover) this.hover(0); if (this.pos.distanceTo(this.goal) < 0.5) { this.set('hide'); this.next = range(0.8, 2) * g.diff.slow; } }
+    } else { // nothing to hide behind: hover about in the open
+      fast = 2.6; this.want -= dt; if (this.want < 0 && S !== 'aim') this.pick(); this.next -= dt; if (S !== 'aim' && this.next < 0 && this.pos.distanceTo(this.goal) < 3.5 && this.stagger <= 0) this.draw(); }
+    const { to, last } = this.toward(A.airNav, this.goal, 0.45, NOBODY, dt), h = Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z); _a.subVectors(to, this.pos).setY(0); const l = _a.length(); _a.multiplyScalar(Math.min(fast, last ? l * 2.2 : 9) / Math.max(l, 0.01));
+    const step = A.tier(Math.hypot(this.pos.x + _a.x * 0.35, this.pos.z + _a.z * 0.35)), y = h > 1.2 && step ? Math.max(this.goal.y, step + 1.35) : this.goal.y; _a.y = clamp((y - this.pos.y) * 2.4, -3, 3.4) + Math.sin(this.t * 2.1) * 0.2; if (this.stagger > 0) _a.multiplyScalar(-0.2);
+    this.vel.x = damp(this.vel.x, _a.x, 3.4, dt); this.vel.y = damp(this.vel.y, _a.y, 3.4, dt); this.vel.z = damp(this.vel.z, _a.z, 3.4, dt); this.face(p, 3.5, dt); this.kick = damp(this.kick, 0, 9, dt);
+    A.keepOut(this.pos, 0.42);
+    if (this.state === 'aim' && this.cover && !this.seen) { this.set('fly'); this.side *= -1; } // the player has moved out of sight
     if (this.state === 'aim' && this.st > 0.7) { // short bursts of darts
-      this.st = 0.7 - 0.24; this.shots--; _b.set(0, 0, -0.26).applyMatrix4(this.rig.b.nose.matrixWorld); _c.set(p.x, p.y - 0.25, p.z).addScaledVector(g.player.vel, 0.35); const sp = 0.05 + 0.13 * g.diff.slow; _c.x += range(-sp, sp) * 2; _c.y += range(-sp, sp) * 2; _c.z += range(-sp, sp) * 2; g.shots.dart(_b, _c.sub(_b).normalize(), 9.5 / g.diff.slow, 4 * g.diff.dmg); g.audio.play('dart', _b, 1); this.kick = 1; if (this.shots <= 0) { this.set('fly'); this.next = range(2.2, 4.2) * g.diff.slow; } }
+      this.st = 0.7 - 0.24; this.shots--; _b.set(0, 0, -0.26).applyMatrix4(this.rig.b.nose.matrixWorld); _c.set(p.x, p.y - 0.25, p.z).addScaledVector(g.player.vel, 0.35); const sp = 0.05 + 0.13 * g.diff.slow; _c.x += range(-sp, sp) * 2; _c.y += range(-sp, sp) * 2; _c.z += range(-sp, sp) * 2; g.shots.dart(_b, _c.sub(_b).normalize(), 9.5 / g.diff.slow, 4 * g.diff.dmg); g.audio.play('dart', _b, 1); this.kick = 1; if (this.shots <= 0) { this.set('fly'); this.next = range(2.2, 4.2) * g.diff.slow; if (this.cover && ++this.uses >= 2 && rnd() < 0.6) this.pick(); } }
     this.loop.set(this.pos, 0.35, 0.9 + 0.12 * Math.sin(this.t * 3));
   }
-  protected onHurt(h: Hit) { this.stagger = 0.5; this.vel.addScaledVector(h.dir, 2.5); this.g.fx.burst(h.point, '#e3c48c', 12, 3, 0.05, 0.6, 9); }
+  private draw() { this.set('aim'); this.shots = 2 + Math.floor(rnd() * 2); this.g.audio.play('draw', this.pos, 0.7, 1.6); }
+  protected onHurt(h: Hit) { this.stagger = 0.5; if (this.cover) { this.set('fly'); this.pick(); } this.vel.addScaledVector(h.dir, 2.5); this.g.fx.burst(h.point, '#e3c48c', 12, 3, 0.05, 0.6, 9); }
   protected deathSound() { this.g.audio.play('crack', this.pos, 1.2); this.g.fx.puff(this.pos, '#d8b577', 10, 1.6, 0.4, 0.9); }
-  protected cleanup() { this.loop.stop(); }
+  protected cleanup() { this.loop.stop(); if (this.cover?.by === this) this.cover.by = null; }
   die(d: Vector3) { super.die(d); this.loop.stop(); }
   animate(dt: number) { const b = this.rig.b; this.spin += dt * (this.stagger > 0 ? 7 : 15); b.screw.rotation.y = -this.spin; const c = Math.cos(this.yaw), s = Math.sin(this.yaw), vx = this.vel.x * c - this.vel.z * s, vz = this.vel.x * s + this.vel.z * c; b.body.rotation.x = damp(b.body.rotation.x, clamp(vz * 0.1, -0.3, 0.3) + this.kick * 0.22 + (this.state === 'aim' ? -0.22 : 0), 6, dt); b.body.rotation.z = damp(b.body.rotation.z, clamp(-vx * 0.12, -0.35, 0.35) + this.stagger * Math.sin(this.t * 26) * 0.5, 7, dt); b.finL.rotation.z = 0.3 * Math.sin(this.t * 7); b.finR.rotation.z = -0.3 * Math.sin(this.t * 7); b.tail.rotation.y = 0.35 * Math.sin(this.t * 3); b.jaw.rotation.x = this.state === 'aim' ? 0.35 : 0.06 * Math.sin(this.t * 5); b.nose.position.z = this.rig.rest[2].z + this.kick * 0.12; }
 }

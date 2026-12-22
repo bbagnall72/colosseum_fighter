@@ -10,7 +10,7 @@ import { charMaterial, geo, part, prop } from '../core/kit';
 import { fresh, load, Save, store } from '../core/save';
 import { clamp, damp, range, rnd, turnTo, v3 } from '../core/util';
 import { Enemy } from '../enemies/base';
-import { Dummy, EnemyType, spawnEnemy, Toilet } from '../enemies/creatures';
+import { Dummy, EnemyType, SkyBeast, spawnEnemy, Toilet } from '../enemies/creatures';
 import { WEAPON_SETS } from '../models/arsenal';
 import { arrowGeometry } from '../models/weapons';
 import { LOOKS } from '../arenas/looks';
@@ -30,7 +30,7 @@ const _a = v3(), _b = v3(), _c = v3();
 export class Game {
   scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); looks = LOOKS_IN_USE; player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
   phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: { texture: Texture; dispose(): void } | null = null;
-  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private rack = new Rack(); private prize: { root: Group; item: Object3D; kind: Prize; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0, severed: 0, wards: 0 };
+  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private rack = new Rack(); private prize: { root: Group; item: Object3D; kind: Prize; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0, severed: 0, wards: 0, fans: 0 };
   /** Set when a session ends, so the page can show the start screen again. */
   onQuit: () => void = () => {};
   constructor(public renderer: WebGLRenderer) {
@@ -105,9 +105,11 @@ export class Game {
   }
   /** Bends an arrow slightly toward a target close to its line. */
   assist(from: Vector3, dir: Vector3): Vector3 {
-    if (!this.save.settings.aim) return dir; let best = 0.085, to: Vector3 | null = null; for (const e of this.enemies) { if (!e.alive || (e instanceof Toilet && !e.exposed)) continue; const v = e instanceof Toilet ? e.vols[0] : e.vols[0]; _a.addVectors(v.wa, v.wb).multiplyScalar(0.5); const d = _a.distanceTo(from); _a.addScaledVector(e.vel, d / 30); _a.y += (0.5 * 4.5 * d * d) / 900; _a.sub(from).normalize(); const a = Math.acos(clamp(_a.dot(dir), -1, 1)); if (a < best) { best = a; to = _a.clone(); } }
+    if (!this.save.settings.aim) return dir; let best = 0.085, to: Vector3 | null = null; for (const e of this.enemies) { if (!e.alive || ((e instanceof Toilet || e instanceof SkyBeast) && !e.exposed)) continue; const v = e instanceof Toilet ? e.vols[0] : e.vols[0]; _a.addVectors(v.wa, v.wb).multiplyScalar(0.5); const d = _a.distanceTo(from); _a.addScaledVector(e.vel, d / 30); _a.y += (0.5 * 4.5 * d * d) / 900; _a.sub(from).normalize(); const a = Math.acos(clamp(_a.dot(dir), -1, 1)); if (a < best) { best = a; to = _a.clone(); } }
     return to ? dir.lerp(to, 0.75).normalize() : dir;
   }
+  /** An arrow went into the crowd. The rest of them think it is part of the show. */
+  onFan() { this.stats.fans++; this.arena.cheer = 1; this.audio.cheer(0.6); }
   onKill(e: Enemy) { this.release(e); if (!e.counts) return; this.stats.kills++; this.arena.cheer = 1; this.audio.cheer(0.5); }
   onSever(e: Enemy, part: string) { this.stats.severed++; if (e.counts) { this.arena.cheer = 1; this.audio.cheer(part === 'head' ? 0.8 : 0.55); } }
 
@@ -160,7 +162,7 @@ export class Game {
     let ui = false; const aim = p.main.aimPos, st = I.mode === 'desktop' ? _c.copy(p.main.aimPos).setY(p.main.aimPos.y - 0.15) : aim; if (this.paused) ui = this.menu.point(aim, p.main.aimDir, p.hands.main.trigDown, st); else if (this.phase === 'hub') { ui = this.board.point(aim, p.main.aimDir, p.hands.main.trigDown, st); if (!ui) { const r = this.rack.point(aim, p.main.aimDir, p.hands.main.trigDown, dt); ui = r.on; if (r.pick) this.choose(r.pick.kind, r.pick.set, r.open); } }
     p.update(dt, live && !ui); if (this.paused) dt = 0;
     if (dt > 0) {
-      this.frontYaw = turnTo(this.frontYaw, p.yaw, dt * 0.9); for (const e of this.enemies) e.update(dt); this.separate(); for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].gone) this.enemies.splice(i, 1); this.shots.update(dt); if (!this.then) this.flow(dt);
+      this.frontYaw = turnTo(this.frontYaw, p.yaw, dt * 0.9); for (const e of this.enemies) e.update(dt); this.separate(); for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].gone) this.enemies.splice(i, 1); this.shots.update(dt); this.arena.fans?.update(dt, this); if (!this.then) this.flow(dt);
     }
     this.arena.update(dt); this.banner.update(dt); this.overlays(dt); this.fx.end(dt, p.head); this.audio.crowd(this.level < 0 ? 0.05 : 0.14 + this.arena.cheer * 0.4); this.audio.tickMusic();
     _a.set(0, 0, -1).applyQuaternion(p.headQuat); _b.set(0, 1, 0).applyQuaternion(p.headQuat); this.audio.listener(p.head, _a, _b); this.arena.sky.position.set(p.head.x, 0, p.head.z);

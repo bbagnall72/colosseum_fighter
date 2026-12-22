@@ -1,3 +1,4 @@
+import type { Nav, Round } from '../arenas/nav';
 import { Bone, Color, Object3D, Quaternion, Vector3 } from 'three';
 import { RigDef, RigInst } from '../core/kit';
 import type { Game } from '../game/game';
@@ -76,17 +77,17 @@ export abstract class Enemy {
   protected face(p: Vector3, rate: number, dt: number) { this.yaw = turnTo(this.yaw, Math.atan2(this.pos.x - p.x, this.pos.z - p.z), rate * dt); }
   /** The way it is following: corners still to pass, and when to look again. */
   private way: Vector3[] = []; private left = 0; private corner = 0; private look = 0; private headed = v3();
+  /** Where to head right now to get to p. `last` says whether that is p itself, rather than a corner on the way. */
+  protected toward(nav: Nav, p: Vector3, r: number, crowd: Round[], dt: number): { to: Vector3; last: boolean } {
+    this.look -= dt; if (nav.straight(this.pos, p, r, crowd)) { this.left = 0; return { to: p, last: true }; }
+    if (!this.left || this.look <= 0 || Math.hypot(p.x - this.headed.x, p.z - this.headed.z) > 1) { const k = nav.route(this.pos, p, r, crowd, this.g.arena.time, this.way); if (k >= 0) { this.left = k; this.corner = 0; this.look = range(0.4, 0.6); this.headed.copy(p); } }
+    while (this.left > 1 && (Math.hypot(this.way[this.corner].x - this.pos.x, this.way[this.corner].z - this.pos.z) < 0.15 || nav.straight(this.pos, this.way[this.corner + 1], r, crowd))) { this.corner++; this.left--; }
+    return this.left ? { to: this.way[this.corner], last: this.left < 2 } : { to: p, last: true };
+  }
   /** Walks to a spot, round props, the player and anyone standing in the way. Returns the straight distance to it. */
   protected steer(p: Vector3, speed: number, dt: number) {
-    const g = this.g, nav = g.arena.nav, d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z); if (d < 0.08) { this.vel.multiplyScalar(Math.exp(-10 * dt)); return d; }
-    const crowd = g.crowd(this, p); this.look -= dt; let to = p, slow = d;
-    if (nav.straight(this.pos, p, this.radius, crowd)) this.left = 0;
-    else {
-      if (!this.left || this.look <= 0 || Math.hypot(p.x - this.headed.x, p.z - this.headed.z) > 1) { const k = nav.route(this.pos, p, this.radius, crowd, g.arena.time, this.way); if (k >= 0) { this.left = k; this.corner = 0; this.look = range(0.4, 0.6); this.headed.copy(p); } }
-      while (this.left > 1 && (Math.hypot(this.way[this.corner].x - this.pos.x, this.way[this.corner].z - this.pos.z) < 0.15 || nav.straight(this.pos, this.way[this.corner + 1], this.radius, crowd))) { this.corner++; this.left--; }
-      if (this.left) { to = this.way[this.corner]; slow = this.left > 1 ? 9 : Math.hypot(to.x - this.pos.x, to.z - this.pos.z); }
-    }
-    _v.subVectors(to, this.pos).setY(0); const l = _v.length() || 1; _v.multiplyScalar(Math.min(speed, slow * 3) / l); this.vel.x = damp(this.vel.x, _v.x, 8, dt); this.vel.z = damp(this.vel.z, _v.z, 8, dt); return d;
+    const g = this.g, d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z); if (d < 0.08) { this.vel.multiplyScalar(Math.exp(-10 * dt)); return d; } const { to, last } = this.toward(g.arena.nav, p, this.radius, g.crowd(this, p), dt);
+    _v.subVectors(to, this.pos).setY(0); const l = _v.length() || 1; _v.multiplyScalar(Math.min(speed, last ? l * 3 : 9) / l); this.vel.x = damp(this.vel.x, _v.x, 8, dt); this.vel.z = damp(this.vel.z, _v.z, 8, dt); return d;
   }
   protected fwd(out: Vector3) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   /** Walks in a straight line out of the gate until clear of the wall. */
