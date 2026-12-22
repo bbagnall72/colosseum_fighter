@@ -26,5 +26,11 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      # GitHub sometimes cannot find the upload for a few seconds, so a failed publish is tried once more.
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 25
+      - if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
