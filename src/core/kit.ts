@@ -27,7 +27,7 @@ export const geo = {
   capsule: (r: number, len: number, seg = 10) => new CapsuleGeometry(r, len, 4, seg),
   torus: (r: number, t: number, seg = 20, ts = 8, arc = Math.PI * 2) => new TorusGeometry(r, t, ts, seg, arc),
   rock: (r: number, d = 0) => new IcosahedronGeometry(r, d),
-  lathe: (pts: [number, number][], seg = 20) => new LatheGeometry(pts.map(([x, y]) => new Vector2(x, y)), seg),
+  lathe: (pts: [number, number][], seg = 20, arc = Math.PI * 2) => new LatheGeometry(pts.map(([x, y]) => new Vector2(x, y)), seg, 0, arc),
 };
 
 const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _c = new Color(), _hsl = { h: 0, s: 0, l: 0 };

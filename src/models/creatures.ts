@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, ColorRepresentation } from 'three';
+import { BufferAttribute, BufferGeometry, ColorRepresentation, Euler, Vector3 } from 'three';
 import { geo, RigDef } from '../core/kit';
 import { TAU } from '../core/util';
 
@@ -80,11 +80,11 @@ export function bruteDef(): RigDef {
 }
 
 /* ---------------- Healer: a robed shaman with a mushroom growing on its arm ---------------- */
-function shroom(d: RigDef, bone: string, p: [number, number, number], r: [number, number, number], s: number, cap: ColorRepresentation, glow = 0.35) {
+export function shroom(d: RigDef, bone: string, p: [number, number, number], r: [number, number, number], s: number, cap: ColorRepresentation, glow = 0.35) {
   // Built pointing along local +Y, then tilted. Parts share one origin so the tilt stays consistent.
-  const at = (y: number): [number, number, number] => { const [cx, cz] = [Math.cos(r[0]), Math.cos(r[2])], [sx, sz] = [Math.sin(r[0]), Math.sin(r[2])]; return [p[0] - sz * y * s, p[1] + cx * cz * y * s, p[2] + sx * cz * y * s]; };
+  const at = (y: number, x = 0, z = 0): [number, number, number] => { const v = new Vector3(x, y, z).multiplyScalar(s).applyEuler(new Euler(...r)); return [p[0] + v.x, p[1] + v.y, p[2] + v.z]; };
   d.add(bone, geo.lathe([[0.001, 0], [0.05, 0], [0.036, 0.08], [0.032, 0.17], [0.04, 0.2]], 14), '#f2e6cf', { p: at(0), r, s }).add(bone, geo.lathe([[0.001, 0.3], [0.06, 0.295], [0.12, 0.27], [0.165, 0.225], [0.182, 0.18], [0.17, 0.165], [0.1, 0.178], [0.001, 0.185]], 22), cap, { p: at(0), r, s, glow, rough: 0.35, ao: 0.1 });
-  for (let i = 0; i < 7; i++) { const a = i * 2.4, rr = i === 0 ? 0 : 0.075 + (i % 3) * 0.03, y = 0.3 - rr * rr * 4.2; const o = at(y); d.add(bone, geo.sphere(0.02 + (i % 2) * 0.007, 8, 6), '#fff8e6', { p: [o[0] + Math.cos(a) * rr * s, o[1] + (r[2] ? Math.cos(a) * rr * s * Math.sin(r[2]) : 0), o[2] + Math.sin(a) * rr * s], s, glow: glow * 0.8, ao: 0 }); }
+  for (let i = 0; i < 7; i++) { const a = i * 2.4, rr = i === 0 ? 0 : 0.075 + (i % 3) * 0.03, y = 0.3 - rr * rr * 4.2; d.add(bone, geo.sphere(0.02 + (i % 2) * 0.007, 8, 6), '#fff8e6', { p: at(y, Math.cos(a) * rr, Math.sin(a) * rr), s, glow: glow * 0.8, ao: 0 }); }
 }
 export function healerDef(): RigDef {
   const d = new RigDef(), R = '#2f6b58', R2 = '#234f45', skin = '#9db58a';
