@@ -31,7 +31,7 @@ window.makeBot = (g, skill = {}) => {
       gap -= dt; if (S.passive) {} else if (aim && swing <= 0 && gap <= 0 && !(attack && g.save.shield === false && Math.random() < 0.5)) { swing = 0.5; dir = -dir; gap = 0.5 + (S.gap ?? 0) * (0.5 + Math.random()); }
       const k = swing > 0 ? 1 - swing / 0.5 : 1, a = k < 0.4 ? -0.9 * (k / 0.4) : k < 0.8 ? -0.9 + 1.9 * ((k - 0.4) / 0.4) : 1 - (k - 0.8) / 0.2, y = foe && near ? pos(foe).y - head.y : -0.3; const guard = !S.noGuard && attack && swing <= 0 && (seen += dt) > S.react; if (!attack) seen = 0;
       if (swing > 0) put(main, body(a * 0.35 * dir, Math.max(-0.35, Math.min(0, y)) - 0.02, -0.42), bd(Math.sin(a * 1.1) * dir, Math.max(-0.3, Math.min(0.35, y * 0.4)), -Math.cos(a * 1.1)).normalize()); else if (guard && !S.passive) put(main, body(0.35 * m, -0.4, -0.45), bd(-0.85 * m, 0.45, -0.15).normalize()); else put(main, body(0.3 * m, -0.35, -0.4), bd(0, 0.7, -0.7));
-      shieldUp += ((S.noGuard ? 0 : (attack && seen > S.react) || alive.some((e) => e.flying || e.exposed) ? 1 : 0) - shieldUp) * Math.min(1, dt * 8); put(off, body((-0.35 + 0.28 * shieldUp) * m, -0.45 + 0.2 * shieldUp, -0.3 - 0.15 * shieldUp), bd(0.1, 1, -0.2).normalize(), bd(0, 0.2, 1).normalize());
+      shieldUp += ((S.noGuard ? 0 : (attack && seen > S.react) || alive.some((e) => e.flying || e.exposed || e.state === 'zap' || e.state === 'bolt') ? 1 : 0) - shieldUp) * Math.min(1, dt * 8); put(off, body((-0.35 + 0.28 * shieldUp) * m, -0.45 + 0.2 * shieldUp, -0.3 - 0.15 * shieldUp), bd(0.1, 1, -0.2).normalize(), bd(0, 0.2, 1).normalize());
     }
   };
 };

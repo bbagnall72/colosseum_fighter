@@ -29,7 +29,7 @@ const _a = v3(), _b = v3(), _c = v3();
 export class Game {
   scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); looks = LOOKS_IN_USE; player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
   phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: { texture: Texture; dispose(): void } | null = null;
-  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private rack = new Rack(); private prize: { root: Group; item: Object3D; kind: Prize; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0 };
+  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private rack = new Rack(); private prize: { root: Group; item: Object3D; kind: Prize; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0, severed: 0, wards: 0 };
   /** Set when a session ends, so the page can show the start screen again. */
   onQuit: () => void = () => {};
   constructor(public renderer: WebGLRenderer) {
@@ -68,7 +68,7 @@ export class Game {
   loadArena(i: number, wave = 0) {
     const ls = this.looks.arenas[i], id = THEMES[i].id; if (this.level !== i) this.save.visits[i]++; /* trying again keeps the same look */ const look = ls[(this.save.visits[i] - 1) % ls.length]; this.swap(makeArena(i, look === 'a' ? undefined : LOOKS[id][look.charCodeAt(0) - 98])); this.board.root.visible = this.rack.root.visible = false; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
     if (i > 0 && !this.save.shield) this.save.shield = true; if (i > 0 && !this.save.bow) this.save.bow = true; if (i === 0 && wave === 0 && !this.save.bow) this.player.mode = 'melee';
-    this.save.best = Math.max(this.save.best, i); store(this.save); this.audio.crowd(0.12); this.set('ready');
+    this.save.best = Math.max(this.save.best, i); store(this.save); this.audio.crowd(0.18); this.set('ready');
   }
   private set(p: Phase) { this.phase = p; this.pt = 0; }
   pause(on: boolean) {
@@ -87,11 +87,11 @@ export class Game {
     this.hurt(dmg * this.diff.dmg, e.pos, 'melee');
   }
   hurt(v: number, _from: Vector3, kind: string) {
-    const p = this.player; if (p.hp <= 0 || this.phase !== 'fight') return; p.hp -= v; p.lastHurt = p.time; p.hurtFlash = Math.max(p.hurtFlash, clamp(0.35 + v / 25)); this.stats.hurt += v; this.audio.play(kind === 'laser' ? 'sizzle' : 'hurt', null, kind === 'dart' ? 0.6 : 1.1); for (const h of [p.hands.main, p.hands.off]) h.pulse(clamp(0.3 + v / 30), 90);
+    const p = this.player; if (p.hp <= 0 || this.phase !== 'fight') return; p.hp -= v; p.lastHurt = p.time; p.hurtFlash = Math.max(p.hurtFlash, clamp(0.35 + v / 25)); this.stats.hurt += v; this.audio.play(kind === 'laser' ? 'sizzle' : kind === 'zap' ? 'zap' : 'hurt', null, kind === 'dart' ? 0.6 : 1.1); for (const h of [p.hands.main, p.hands.off]) h.pulse(clamp(0.3 + v / 30), kind === 'zap' ? 320 : 90);
     if (p.hp <= 0) { p.hp = 0; this.stats.deaths++; this.set('dead'); this.audio.play('lose', null, 1); this.banner.show('You have fallen', 'Get ready to try this wave again', p.head, p.yaw, 3); this.audio.intensity = 0; }
   }
   blockedBeam(at: Vector3) { this.audio.play('sizzle', at, 1); this.audio.play('block', at, 0.7, 1.5); this.player.hands.off.pulse(0.9, 200); this.stats.blocks++; }
-  clang(at: Vector3) { this.audio.play('clang', at, 1.3); this.fx.burst(at, '#fff2b0', 22, 4.5, 0.045, 0.35, 8); this.stats.clangs++; }
+  clang(at: Vector3, e?: Enemy) { if (e?.kind === 'healer') { this.audio.play('ward', at, 1.2); this.fx.burst(at, '#a8e6ff', 20, 3.5, 0.05, 0.4, 3); this.stats.wards++; return; } this.audio.play('clang', at, 1.3); this.fx.burst(at, '#fff2b0', 22, 4.5, 0.045, 0.35, 8); this.stats.clangs++; }
   beamHit(from: Vector3, dir: Vector3): { end: Vector3; what: 'shield' | 'player' | 'none' } {
     let L = 24; for (let s = 0.5; s < 24; s += 0.25) if (this.arena.blocked(_a.copy(from).addScaledVector(dir, s))) { L = s; break; } const end = v3().copy(from).addScaledVector(dir, L); const g = this.player.guard(from, end, _b, false); if (g) return { end: _b.clone(), what: 'shield' };
     if (this.player.bodyHit(from, end, 0.05)) { const d = from.distanceTo(this.player.head) - 0.25; return { end: end.copy(from).addScaledVector(dir, d), what: 'player' }; } return { end, what: 'none' };
@@ -101,7 +101,8 @@ export class Game {
     if (!this.save.settings.aim) return dir; let best = 0.085, to: Vector3 | null = null; for (const e of this.enemies) { if (!e.alive || (e instanceof Toilet && !e.exposed)) continue; const v = e instanceof Toilet ? e.vols[0] : e.vols[0]; _a.addVectors(v.wa, v.wb).multiplyScalar(0.5); const d = _a.distanceTo(from); _a.addScaledVector(e.vel, d / 30); _a.y += (0.5 * 4.5 * d * d) / 900; _a.sub(from).normalize(); const a = Math.acos(clamp(_a.dot(dir), -1, 1)); if (a < best) { best = a; to = _a.clone(); } }
     return to ? dir.lerp(to, 0.75).normalize() : dir;
   }
-  onKill(e: Enemy) { this.release(e); if (!e.counts) return; this.stats.kills++; this.arena.cheer = 1; this.audio.play('cheer', null, 0.35, range(0.9, 1.1), 1.2); }
+  onKill(e: Enemy) { this.release(e); if (!e.counts) return; this.stats.kills++; this.arena.cheer = 1; this.audio.cheer(0.5); }
+  onSever(e: Enemy, part: string) { this.stats.severed++; if (e.counts) { this.arena.cheer = 1; this.audio.cheer(part === 'head' ? 0.8 : 0.55); } }
 
   /* ---- Waves ---- */
   private startWave() { const w = WAVES[this.level][this.wave]; this.queue = [...w.foes]; this.spawnT = 1.2; this.set('fight'); for (const g of this.arena.gates()) g.target = 1; this.audio.play('horn', null, 0.8); this.audio.play('door', this.arena.gates()[0].pos, 0.6, 1.5); this.banner.show(`Wave ${this.wave + 1}`, w.hint ?? '', this.player.head, this.player.yaw, w.hint ? 5 : 2.6); this.audio.intensity = 1; }
@@ -134,7 +135,7 @@ export class Game {
       case 'fight': {
         const w = WAVES[this.level][this.wave], alive = this.enemies.filter((e) => e.alive && e.counts).length; this.spawnT -= dt; if (this.queue.length && alive < w.max && this.spawnT <= 0) { this.spawn(this.queue.shift()!); this.spawnT = alive < 1 ? 0.9 : range(1.4, 2.6); }
         if (!this.queue.length && !this.enemies.some((e) => e.entering && e.alive)) for (const g of this.arena.gates()) g.target = 0;
-        if (this.foesLeft === 0) { p.hp = Math.min(100, p.hp + 40); this.arena.cheer = 1; this.audio.play('cheer', null, 0.7); this.audio.intensity = 0.2; for (const g of this.arena.gates()) g.target = 0; const r = w.reward; if (r && !this.save[r]) this.offer(r); else if (this.wave >= 2) { const s = SETS.find((x) => x.from === this.level); if (s && !this.save.won.includes(s.id)) this.offer(s.id as Prize); else this.clear(); } else { this.wave++; this.set('rest'); this.banner.show('Wave cleared!', this.wave === 2 ? 'One more wave' : 'Catch your breath', p.head, p.yaw, 2.6); } } break; }
+        if (this.foesLeft === 0) { p.hp = Math.min(100, p.hp + 40); this.arena.cheer = 1; this.audio.cheer(0.9, true); this.audio.intensity = 0.2; for (const g of this.arena.gates()) g.target = 0; const r = w.reward; if (r && !this.save[r]) this.offer(r); else if (this.wave >= 2) { const s = SETS.find((x) => x.from === this.level); if (s && !this.save.won.includes(s.id)) this.offer(s.id as Prize); else this.clear(); } else { this.wave++; this.set('rest'); this.banner.show('Wave cleared!', this.wave === 2 ? 'One more wave' : 'Catch your breath', p.head, p.yaw, 2.6); } } break; }
       case 'rest': if (this.pt > 5) this.startWave(); break;
       case 'reward': { const z = this.prize!; z.y = damp(z.y, 0, 2.2, dt); z.root.position.y = z.y; z.item.rotation.y += dt * 1.4; z.item.position.y = 1.4 + Math.sin(this.time * 2) * 0.04; if (rnd() < dt * 12) this.fx.mote(_a.copy(z.root.position).add(_b.set(range(-0.3, 0.3), 1.1, range(-0.3, 0.3))), _c.set(0, 0.6, 0), '#ffe27a', 0.05, 1.2); if (z.y > -0.35) { _a.copy(z.root.position).setY(1.4 + z.y); if (Math.min(_a.distanceTo(p.main.pos), _a.distanceTo(p.off.pos)) < 0.38 || Math.hypot(p.head.x - _a.x, p.head.z - _a.z) < 0.75) this.takePrize(); } break; }
       case 'dead': if (this.pt > 2.6 && !this.then) this.go(() => this.loadArena(this.level, this.wave)); break;
@@ -154,7 +155,7 @@ export class Game {
     if (dt > 0) {
       this.frontYaw = turnTo(this.frontYaw, p.yaw, dt * 0.9); for (const e of this.enemies) e.update(dt); this.separate(); for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].gone) this.enemies.splice(i, 1); this.shots.update(dt); if (!this.then) this.flow(dt);
     }
-    this.arena.update(dt); this.banner.update(dt); this.overlays(dt); this.fx.end(dt, p.head); this.audio.crowd(this.level < 0 ? 0.03 : 0.08 + this.arena.cheer * 0.22); this.audio.tickMusic();
+    this.arena.update(dt); this.banner.update(dt); this.overlays(dt); this.fx.end(dt, p.head); this.audio.crowd(this.level < 0 ? 0.05 : 0.14 + this.arena.cheer * 0.4); this.audio.tickMusic();
     _a.set(0, 0, -1).applyQuaternion(p.headQuat); _b.set(0, 1, 0).applyQuaternion(p.headQuat); this.audio.listener(p.head, _a, _b); this.arena.sky.position.set(p.head.x, 0, p.head.z);
     this.veil.set(this.fade, p.tunnel, p.hurtFlash * 0.8, this.phase === 'dead' ? 1 : p.hp < 30 && this.level >= 0 ? 0.35 + 0.15 * Math.sin(this.time * 5) : 0);
   }

@@ -8,9 +8,9 @@ import { pilot, puffer, wasp } from '../models/skybeasts';
 import { BRUTE_DESIGNS } from '../models/brutes';
 import { FIGHTER_DESIGNS } from '../models/fighters';
 import { gentleman, gladiator, swamp } from '../models/toilets';
-import { clamp, damp, lerp, range, rnd, smooth, v3, wrapAngle } from '../core/util';
+import { clamp, damp, lerp, range, rnd, segSeg, smooth, v3, wrapAngle } from '../core/util';
 import type { Looks } from '../game/looks';
-import { Enemy, Hit, HitResult, Volume } from './base';
+import { Enemy, Hit, HitResult, Part, Volume } from './base';
 
 /** 'toilet' is the plain white one the player meets first. */
 export type ToiletStyle = 'toilet' | 'gentleman' | 'swamp' | 'gladiator';
@@ -40,75 +40,133 @@ const oneOf = (letters: string | undefined) => (letters ? letters[Math.floor(rnd
 /* ---------------- Ground fighters: walk in, circle, wind up, strike, recover ---------------- */
 abstract class Melee extends Enemy {
   speed = 1.5; reach = 1.35; dmg = 10; windup = 0.75; recover = 1.1; ring = 2.7; heavy = false; private slot = range(-1, 1); private struck = false; protected walk = 0; private stepAt = 0;
+  /** Where the last blow landed, and how much of the reaction is left. */
+  private flinch: Part = 'torso'; private flinchT = 0; private limp = 0; private headless = 0; private low = 0;
+  private get legs() { return 2 - (this.lost.has('legL') ? 1 : 0) - (this.lost.has('legR') ? 1 : 0); }
+  /** The arm it strikes with: the weapon arm, then the other one, then nothing but its forehead. */
+  private get fist(): 'R' | 'L' | '' { return !this.lost.has('armR') ? 'R' : !this.lost.has('armL') ? 'L' : ''; }
+  private get pace() { return this.speed * [0.34, 0.6, 1][this.legs] * (this.limp > 0 ? 0.4 : 1); }
+  private get arm() { return this.reach * (this.fist === 'R' ? 1 : this.fist === 'L' ? 0.85 : 0.72); }
   think(dt: number) {
-    const g = this.g, p = g.player.head, d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z); this.vel.multiplyScalar(Math.exp(-9 * dt));
+    const g = this.g, p = g.player.head, d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), reach = this.arm; this.vel.multiplyScalar(Math.exp(-9 * dt)); this.flinchT = Math.max(0, this.flinchT - dt); this.limp = Math.max(0, this.limp - dt);
+    if (this.headless > 0) { // stumbles about for a moment before it notices
+      this.headless -= dt; this.yaw += Math.sin(this.t * 5) * 3.2 * dt; this.fwd(_a); this.vel.lerp(_a.multiplyScalar(1.1), 1 - Math.exp(-5 * dt)); if (this.headless <= 0) this.die(_a.normalize()); return; }
     if (this.entering) return this.enter(dt, 1.7);
     if (this.stagger > 0 && !(this.heavy && this.state === 'windup')) { g.release(this); if (this.state === 'windup' || this.state === 'strike') this.set('recover'); return; }
     if (this.state !== 'strike') this.face(p, this.state === 'windup' ? 2.2 : 5, dt);
     if (this.state === 'go') {
-      const want = g.request(this); let r = this.reach * 0.88; if (!want) r = this.ring;
+      const want = g.request(this); let r = reach * 0.88; if (!want) r = this.ring;
       const a = want ? Math.atan2(this.pos.x - p.x, this.pos.z - p.z) : g.frontAngle(this.slot + 0.12 * Math.sin(this.t * 0.5)); _a.set(p.x + Math.sin(a) * r, 0, p.z + Math.cos(a) * r); g.arena.collide(_a, this.radius);
-      this.steer(_a, want ? this.speed : this.speed * 0.75, dt); if (d < 0.85) { this.fwd(_b); this.vel.addScaledVector(_b, -1.6); }
-      if (want && d < this.reach + 0.12 && this.st > 0.35) { this.set('windup'); this.struck = false; g.audio.play(this.heavy ? 'roar' : 'grunt', this.pos, 0.8, range(0.9, 1.15)); }
-    } else if (this.state === 'windup') { if (d > this.reach * 0.8) this.steer(p, this.speed * 0.6, dt); if (this.st > this.windup * g.diff.slow) { this.set('strike'); g.audio.play('swing', this.pos, 1, this.heavy ? 0.6 : 0.9); } }
+      this.steer(_a, want ? this.pace : this.pace * 0.75, dt); if (d < 0.85 && this.legs) { this.fwd(_b); this.vel.addScaledVector(_b, -1.6); }
+      if (want && d < reach + 0.12 && this.st > 0.35) { this.set('windup'); this.struck = false; g.audio.play(this.heavy ? 'roar' : 'grunt', this.pos, 0.8, range(0.9, 1.15)); }
+    } else if (this.state === 'windup') { if (d > reach * 0.8) this.steer(p, this.pace * 0.6, dt); if (this.st > this.windup * g.diff.slow) { this.set('strike'); g.audio.play('swing', this.pos, 1, this.heavy ? 0.6 : 0.9); } }
     else if (this.state === 'strike') { if (!this.struck && this.st > 0.13) { this.struck = true; this.impact(); } if (this.state === 'strike' && this.st > 0.32) this.set('recover'); }
     else if (this.state === 'recover') { if (this.st > this.recover * g.diff.slow) { g.release(this); this.set('go'); } }
   }
-  protected impact() { this.g.melee(this, this.dmg, this.reach + 0.45); }
-  protected onHurt(h: Hit) { const k = this.heavy ? 0.7 : 2.2; this.knock.set(h.dir.x * k, 0, h.dir.z * k); const late = this.state === 'windup' && this.st > this.windup * this.g.diff.slow * 0.6; if (!late && (!this.heavy || h.dmg > 38)) this.stagger = 0.42; } // a blow that lands late in the wind-up does not stop it
+  /** A fist does half the harm of the weapon, a headbutt a third. */
+  protected impact() { this.g.melee(this, this.dmg * (this.fist === 'R' ? 1 : this.fist === 'L' ? 0.5 : 0.35), this.arm + 0.45); }
+  protected onHurt(h: Hit, part: Part) {
+    const k = (this.heavy ? 0.7 : 2.2) * (part === 'head' ? 1.2 : part === 'torso' ? 1 : 0.5), late = this.state === 'windup' && this.st > this.windup * this.g.diff.slow * 0.6; this.knock.set(h.dir.x * k, 0, h.dir.z * k); this.flinch = part; this.flinchT = this.heavy ? 0.4 : 0.55;
+    if (part === 'legL' || part === 'legR') this.limp = 1.8; if (!late && (!this.heavy || h.dmg > 38)) this.stagger = part === 'head' ? 0.75 : part === 'torso' ? 0.42 : 0.36; // a blow that lands late in the wind-up does not stop it
+  }
+  protected onLost(part: Part) { this.stagger = Math.max(this.stagger, 0.8); this.g.release(this); this.set('recover'); this.flinchT = 0; if (part === 'head') { this.hp = Math.max(this.hp, 1); this.headless = this.heavy ? 2.2 : 1.7; this.stagger = 0; } if (!this.legs) this.barY = this.barY * 0.62; }
   animate(dt: number) {
-    const b = this.rig.b, s = Math.hypot(this.vel.x, this.vel.z), T = this.t, A = clamp(s / 1.2); this.walk += dt * (2.2 + s * (this.heavy ? 2.6 : 4.2)) * (s > 0.08 ? 1 : 0);
-    if (s > 0.3 && this.walk - this.stepAt > Math.PI) { this.stepAt = this.walk; this.g.audio.play(this.heavy ? 'stomp' : 'step', this.pos, this.heavy ? 0.5 : 0.3, 1, 0.08); if (this.heavy) this.g.fx.puff(this.pos, this.g.arena.T.dust, 2, 0.6, 0.3, 0.6); }
-    const w = Math.sin(this.walk), lift = (x: number) => Math.max(0, x), k = this.st, r = (o: { x: number }, v: number, q = 14) => { o.x = damp(o.x, v, q, dt); };
-    r(b.legR.rotation, w * 0.6 * A); r(b.legL.rotation, -w * 0.6 * A); r(b.shinR.rotation, -lift(-Math.cos(this.walk)) * 0.9 * A - 0.08); r(b.shinL.rotation, -lift(Math.cos(this.walk)) * 0.9 * A - 0.08);
-    b.hips.position.y = this.rig.rest[0].y + Math.abs(Math.cos(this.walk)) * 0.035 * A - 0.02 + Math.sin(T * 2) * 0.006; b.hips.rotation.z = Math.sin(this.walk) * 0.05 * A;
-    let aR = 0.55 + Math.sin(T * 2) * 0.05, fR = 1.05, wp = -0.25, tx = 0.06, ty = 0, aL = 0.35 - w * 0.3 * A, fL = 0.8, sp = 10;
-    if (this.state === 'windup') { const u = smooth(k / (this.windup * this.g.diff.slow * 0.8)); aR = lerp(0.6, 2.75, u); fR = lerp(1, 0.75, u); wp = lerp(-0.25, 0.5, u); tx = -0.2 * u; ty = -0.35 * u; aL = this.heavy ? aR * 0.8 : 0.9 * u; sp = 16; }
-    else if (this.state === 'strike') { aR = 0.75; fR = 0.12; wp = -0.55; tx = 0.42; ty = 0.3; aL = this.heavy ? 0.8 : -0.3; sp = 26; }
-    if (this.stagger > 0.15) { tx = -0.35; aR = 0.2; aL = 0.9; ty = 0.3 * Math.sin(T * 20) * this.stagger; sp = 14; }
-    r(b.armR.rotation, aR, sp); r(b.foreR.rotation, fR, sp); r(b.weapon.rotation, wp, sp); r(b.torso.rotation, -tx, sp); b.torso.rotation.y = damp(b.torso.rotation.y, ty, sp, dt); r(b.armL.rotation, aL, sp); r(b.foreL.rotation, fL, sp); b.armR.rotation.z = 0.12; b.armL.rotation.z = -0.15;
-    b.head.rotation.x = damp(b.head.rotation.x, tx * 0.8 + 0.05, 8, dt); b.head.rotation.y = 0.12 * Math.sin(T * 1.3); this.rig.mat.glow.value = this.state === 'windup' ? 1 + 2.2 * Math.abs(Math.sin(k * 14)) : 1;
+    const b = this.b, s = Math.hypot(this.vel.x, this.vel.z), T = this.t, A = clamp(s / 1.2), legs = this.legs; this.walk += dt * (2.2 + s * (this.heavy ? 2.6 : 4.2)) * (s > 0.08 ? 1 : 0) * (legs === 1 ? 1.5 : 1);
+    if (s > 0.3 && this.walk - this.stepAt > Math.PI) { this.stepAt = this.walk; this.g.audio.play(this.heavy ? 'stomp' : 'step', this.pos, this.heavy ? 0.5 : 0.3, 1, 0.08); if (this.heavy || legs < 2) this.g.fx.puff(this.pos, this.g.arena.T.dust, 2, 0.6, 0.3, 0.6); }
+    const w = Math.sin(this.walk), lift = (x: number) => Math.max(0, x), k = this.st, r = (o: { x: number }, v: number, q = 14) => { o.x = damp(o.x, v, q, dt); }, F = clamp(this.flinchT / 0.3), hit = (p: Part) => (this.flinch === p ? F : 0), hL = Math.max(hit('legL'), this.limp > 0 && this.flinch === 'legL' ? 0.35 : 0), hR = Math.max(hit('legR'), this.limp > 0 && this.flinch === 'legR' ? 0.35 : 0);
+    r(b.legR.rotation, w * 0.6 * A * (legs === 1 ? 0.4 : 1) + hR * 0.7); r(b.legL.rotation, -w * 0.6 * A * (legs === 1 ? 0.4 : 1) + hL * 0.7); r(b.shinR.rotation, -lift(-Math.cos(this.walk)) * 0.9 * A - 0.08 - hR * 1.3); r(b.shinL.rotation, -lift(Math.cos(this.walk)) * 0.9 * A - 0.08 - hL * 1.3);
+    // on one leg it hops, on none it drags itself along
+    const rest = this.rig.rest[0].y, lean = legs === 1 ? (this.lost.has('legL') ? 0.13 : -0.13) : 0; this.low = damp(this.low, legs ? (hL + hR) * 0.13 : rest * 0.76, legs ? 14 : 6, dt);
+    b.hips.position.y = rest - this.low + (legs === 1 ? Math.abs(w) * 0.15 * A : Math.abs(Math.cos(this.walk)) * 0.035 * A) - 0.02 + Math.sin(T * 2) * 0.006; b.hips.rotation.z = damp(b.hips.rotation.z, w * (legs ? 0.05 : 0.16) * A + lean + (hL - hR) * 0.18, 16, dt);
+    let aR = 0.55 + Math.sin(T * 2) * 0.05, fR = 1.05, wp = -0.25, tx = 0.06, ty = 0, aL = 0.35 - w * 0.3 * A, fL = 0.8, sp = 10, nod = 0; const fist = this.fist;
+    if (this.state === 'windup') { const u = smooth(k / (this.windup * this.g.diff.slow * 0.8)); if (fist) { aR = lerp(0.6, 2.75, u); fR = lerp(1, 0.75, u); wp = lerp(-0.25, 0.5, u); tx = -0.2 * u; ty = -0.35 * u; aL = this.heavy ? aR * 0.8 : 0.9 * u; } else { tx = -0.5 * u; nod = -0.5 * u; } sp = 16; }
+    else if (this.state === 'strike') { if (fist) { aR = 0.75; fR = 0.12; wp = -0.55; tx = 0.42; ty = 0.3; aL = this.heavy ? 0.8 : -0.3; } else { tx = 0.95; nod = 0.5; } sp = 26; }
+    if (fist === 'L') { [aL, aR] = [aR, aL]; fL = fR; ty = -ty; }
+    if (!legs && this.state === 'go') { aR = 1.1 + 0.5 * w * A; aL = 1.1 - 0.5 * w * A; tx += 0.25; }
+    if (this.stagger > 0.15 && this.flinch === 'torso') { tx = -0.35; aR = 0.2; aL = 0.9; ty = 0.3 * Math.sin(T * 20) * this.stagger; sp = 14; }
+    const hd = hit('head'), qR = hit('armR'), qL = hit('armL'); if (hd) { tx = lerp(tx, -0.3, hd); nod = -1.0 * hd; } if (qR) { aR = lerp(aR, -0.9, qR); fR = lerp(fR, 0.3, qR); ty = lerp(ty, 0.45, qR); sp = 18; } if (qL) { aL = lerp(aL, -0.9, qL); fL = lerp(fL, 0.3, qL); ty = lerp(ty, -0.45, qL); sp = 18; } if (hL + hR > 0.4) tx = Math.max(tx, 0.4);
+    if (this.headless > 0) { aR = 1.5 + 0.8 * Math.sin(T * 13); aL = 1.5 - 0.8 * Math.sin(T * 11); fR = fL = 0.6; tx = 0.2 * Math.sin(T * 6); ty = 0.4 * Math.sin(T * 7); sp = 12; }
+    r(b.armR.rotation, aR, sp); r(b.foreR.rotation, fR, sp); r(b.weapon.rotation, wp, sp); r(b.torso.rotation, -tx, sp); b.torso.rotation.y = damp(b.torso.rotation.y, ty, sp, dt); r(b.armL.rotation, aL, sp); r(b.foreL.rotation, fL, sp); b.armR.rotation.z = 0.12 + qR * 0.7; b.armL.rotation.z = -0.15 - qL * 0.7;
+    b.head.rotation.x = damp(b.head.rotation.x, tx * 0.8 + 0.05 - nod, hd ? 24 : 8, dt); b.head.rotation.y = 0.12 * Math.sin(T * 1.3) + hd * 0.7 * Math.sin(T * 26); this.rig.mat.glow.value = this.state === 'windup' ? 1 + 2.2 * Math.abs(Math.sin(k * 14)) : 1;
   }
 }
+type AddVol = (bone: string, a: [number, number, number], b: [number, number, number], r: number) => void;
+/** Arms and legs of a walking body; each limb has two bones of the same length. */
+const limbVols = (vol: AddVol, arm: number, leg: number, ra: number, rl: number) => { for (const s of ['R', 'L']) { vol('arm' + s, [0, 0, 0], [0, -arm, 0], ra); vol('fore' + s, [0, 0, 0], [0, -arm, 0], ra); vol('leg' + s, [0, -0.08, 0], [0, -leg, 0], rl); vol('shin' + s, [0, 0, 0], [0, -leg, 0], rl * 0.9); } };
+const manVols = (vol: AddVol) => { vol('torso', [0, 0, 0], [0, 0.42, 0], 0.21); vol('head', [0, 0.1, 0], [0, 0.13, 0], 0.17); vol('hips', [0, -0.05, 0], [0, 0, 0], 0.18); limbVols(vol, 0.29, 0.42, 0.075, 0.09); };
+/** Share of full health each part of a ground fighter can take before it comes off. */
+const MAN = { head: 0.7, armR: 0.56, armL: 0.52, legR: 0.54, legL: 0.54 };
+
 
 export class Raider extends Melee {
   kind: string; constructor(g: Game, k: RaiderKind) {
     super(g, lookOf(k, oneOf(g.looks.fighters[g.level])), 72 * g.diff.hp); this.kind = k; this.scale = range(0.94, 1.03); this.barY = 2.02;
     if (k === 'sword') { this.speed = 1.75; this.dmg = 11; this.windup = 0.65; } else if (k === 'axe') { this.speed = 1.4; this.dmg = 15; this.windup = 0.9; this.maxHp = this.hp = 95 * g.diff.hp; }
-    this.vol('torso', [0, 0, 0], [0, 0.42, 0], 0.21); this.vol('head', [0, 0.1, 0], [0, 0.13, 0], 0.17); this.vol('hips', [0, -0.5, 0], [0, 0, 0], 0.17);
+    this.limbs = MAN; manVols((...a) => this.vol(...a));
   }
 }
 export class Brute extends Melee {
   kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', nextBrute(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.05; this.reach = 1.75; this.dmg = 24; this.windup = 1.15; this.recover = 1.7; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
-    this.vol('torso', [0, 0.1, 0], [0, 0.5, 0], 0.4); this.vol('head', [0, 0, -0.08], [0, 0, 0], 0.22); this.vol('hips', [0, -0.55, 0], [0, 0, 0], 0.27); this.vol('armR', [0, -0.35, 0], [0, 0, 0], 0.15); this.vol('armL', [0, -0.35, 0], [0, 0, 0], 0.15); }
+    this.vol('torso', [0, 0.1, 0], [0, 0.5, 0], 0.4); this.vol('head', [0, 0, -0.08], [0, 0, 0], 0.22); this.vol('hips', [0, -0.12, 0], [0, 0, 0], 0.28); limbVols((...a) => this.vol(...a), 0.43, 0.45, 0.15, 0.16); this.limbs = { head: 0.5, armR: 0.36, armL: 0.32, legR: 0.4, legL: 0.4 }; }
   protected impact() { super.impact(); this.fwd(_a).multiplyScalar(1.35).add(this.pos); _a.y = 0.05; this.g.fx.puff(_a, this.g.arena.T.dust, 14, 2.2, 0.55, 0.9); this.g.audio.play('stomp', _a, 1.2); }
   protected deathSound() { this.g.audio.play('roar', this.pos, 1.1, 0.8); }
 }
 
 /** Harmless practice partner in the hall. It never dies. */
 export class Dummy extends Enemy {
-  kind = 'dummy'; counts = false; constructor(g: Game) { super(g, defOf('dummy'), 60); this.entering = false; this.barY = 2.02; this.vol('torso', [0, 0, 0], [0, 0.42, 0], 0.21); this.vol('head', [0, 0.1, 0], [0, 0.13, 0], 0.17); this.vol('hips', [0, -0.5, 0], [0, 0, 0], 0.17); }
-  think(dt: number) { this.vel.set(0, 0, 0); this.face(this.g.player.head, 3, dt); if (this.t - this.lastHit > 3) this.hp = this.maxHp; }
+  kind = 'dummy'; counts = false; constructor(g: Game) { super(g, defOf('dummy'), 60); this.entering = false; this.barY = 2.02; manVols((...a) => this.vol(...a)); this.limbs = MAN; }
+  think(dt: number) { this.vel.set(0, 0, 0); if (this.lost.size && this.t - this.lastHit > 3) { this.regrow(); this.g.fx.puff(this.pos.clone().setY(1), '#fff0d0', 10, 1, 0.4, 0.7); this.g.audio.play('pickup', this.pos, 0.5, 0.8); } this.face(this.g.player.head, 3, dt); if (this.t - this.lastHit > 3) this.hp = this.maxHp; }
   hit(h: Hit): HitResult { this.hp = Math.max(h.dmg + 1, this.hp); const r = super.hit(h); if (this.hp < 8) this.hp = this.maxHp; this.stagger = 0.4; return r; }
-  animate(dt: number) { const b = this.rig.b, s = this.stagger; b.torso.rotation.x = damp(b.torso.rotation.x, s > 0 ? 0.4 : 0, 14, dt); b.torso.rotation.y = s * Math.sin(this.t * 30); b.armR.rotation.x = 0.15; b.armL.rotation.x = 0.15; b.weapon.rotation.x = -1.2; b.armR.rotation.z = 0.15; b.armL.rotation.z = -0.15; }
+  animate(dt: number) { const b = this.b, s = this.stagger; b.torso.rotation.x = damp(b.torso.rotation.x, s > 0 ? 0.4 : 0, 14, dt); b.torso.rotation.y = s * Math.sin(this.t * 30); b.armR.rotation.x = 0.15; b.armL.rotation.x = 0.15; b.weapon.rotation.x = -1.2; b.armR.rotation.z = 0.15; b.armL.rotation.z = -0.15; }
 }
 
-/* ---------------- Healer: keeps its distance and mends the others ---------------- */
+/* ---------------- Healer: keeps its distance, mends the others, hides in a bubble and throws lightning ---------------- */
+const BUBBLE = 1.05;
 export class Healer extends Enemy {
   kind = 'healer'; private target: Enemy | null = null; private pulse = 0; private raise = 0; private mush = v3(); private side = rnd() < 0.5 ? -1 : 1; healed = 0;
-  constructor(g: Game, private style: HealerStyle = 'healer') { super(g, defOf(style), 55 * g.diff.hp); this.barY = style === 'stump' ? 2.25 : 2.05; if (style === 'toadstool') this.vol('head', [0, 0.2, 0.03], [0, 0.26, 0.03], 0.32); this.vol('hips', [0, -0.55, 0], [0, 0, 0], 0.27); this.vol('torso', [0, 0, 0], [0, 0.4, 0], 0.22); this.vol('head', [0, 0.08, 0], [0, 0.2, 0.03], 0.17); }
+  /** The bubble: seconds left, how grown it is, its rest time, and the blows it has taken. */
+  private ward = 0; private grown = 0; private tired = 0.6; private blows = 0; private flash = 0; private shell!: Volume; private heart = v3();
+  /** The lightning: rest time, where it comes from and goes to, and whether it has struck. */
+  private zapIn = range(4, 6); private aim = v3(); private tip = v3(); private did = false; private arm = 0;
+  constructor(g: Game, private style: HealerStyle = 'healer') {
+    super(g, defOf(style), 55 * g.diff.hp); this.barY = style === 'stump' ? 2.25 : 2.05; if (style === 'toadstool') this.vol('head', [0, 0.2, 0.03], [0, 0.26, 0.03], 0.32); this.vol('hips', [0, -0.55, 0], [0, 0, 0], 0.27); this.vol('torso', [0, 0, 0], [0, 0.4, 0], 0.22); this.vol('head', [0, 0.08, 0], [0, 0.2, 0.03], 0.17);
+    for (const s of ['R', 'L']) { this.vol('arm' + s, [0, -0.06, 0], [0, -0.26, 0], 0.085); this.vol('fore' + s, [0, 0, 0], [0, -0.24, 0], 0.085); } this.limbs = { head: 1, armR: 0.55, armL: 0.55 };
+    this.shell = { bone: this.rig.b.hips, a: v3(), b: v3(), r: BUBBLE, armor: true, wa: v3(), wb: v3() };
+  }
+  get warded() { return this.ward > 0 && this.grown > 0.4; }
+  /** Nothing gets through the bubble; it is struck on its surface. */
+  touch(p: Vector3, q: Vector3, r: number, point: Vector3): Volume | null {
+    if (!this.warded) return super.touch(p, q, r, point); this.heart.copy(this.pos).setY(1.0); if (segSeg(p, q, this.heart, this.heart, _a, _b) > BUBBLE + r) return null;
+    _c.subVectors(p, this.heart); if (_c.length() < 0.01) _c.set(0, 0, 1); point.copy(this.heart).addScaledVector(_c.normalize(), BUBBLE); return this.shell;
+  }
+  protected onClang(h: Hit) { this.flash = 1; if (++this.blows >= 3) this.pop(h); }
+  /** Three blows break the bubble, and that leaves the healer dazed. */
+  private pop(h: Hit) { this.ward = 0; this.tired = 6 * this.g.diff.slow; this.stagger = 1.5; this.set('rest'); this.zapIn = Math.max(this.zapIn, 3); this.g.audio.play('shatter', this.heart, 0.9, 1.5); for (let i = 0; i < 3; i++) this.g.fx.burst(this.heart, i ? '#7fdcff' : '#ffffff', 16, 4.5, 0.07, 0.6, 5); this.knock.set(h.dir.x * 1.5, 0, h.dir.z * 1.5); }
+  private threatened(d: number) { if (d < 2.7) return true; const s = this.g.shots.arrows; for (const a of s) if (a.on && !a.stuck && !a.dead && !a.bone && a.pos.distanceTo(this.heart.copy(this.pos).setY(1.1)) < 4.5 && _c.subVectors(this.heart, a.pos).normalize().dot(_a.copy(a.vel).normalize()) > 0.9) return true; return false; }
   think(dt: number) {
-    const g = this.g, p = g.player.head; this.vel.multiplyScalar(Math.exp(-6 * dt)); if (this.entering) return this.enter(dt, 1.4); if (this.stagger > 0) { this.target = null; return; }
-    const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z);
-    if (!this.target || !this.target.alive || this.target.hp >= this.target.maxHp || (this.pulse > 4 && this.state === 'heal')) { this.target = null; let best = 0.97; if (this.state !== 'rest' || this.st > 2.2) for (const e of g.enemies) if (e.alive && e !== this && e.counts && e.hp / e.maxHp < best && e.pos.distanceTo(this.pos) < 13) { best = e.hp / e.maxHp; this.target = e; } if (this.target) { this.pulse = 0; this.set('heal'); g.audio.play('mutter', this.pos, 0.8); } else if (this.state === 'heal') this.set('rest'); }
+    const g = this.g, p = g.player.head; this.vel.multiplyScalar(Math.exp(-6 * dt)); this.grown = damp(this.grown, this.ward > 0 ? 1 : 0, this.ward > 0 ? 14 : 9, dt); this.flash = damp(this.flash, 0, 6, dt); if (this.grown > 0.03) g.fx.bubble(_c.copy(this.pos).setY(1.0), BUBBLE * (0.6 + 0.4 * this.grown) * (1 + 0.012 * Math.sin(this.t * 7) + 0.05 * this.flash), this.grown, this.flash);
+    if (this.entering) return this.enter(dt, 1.4); this.tired -= dt; this.zapIn -= dt; if (this.stagger > 0) { this.target = null; return; }
+    const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), S = this.state;
+    if (this.ward > 0) { // safe inside, but it cannot heal or throw lightning from there
+      this.ward -= dt; this.face(p, 5, dt); if (d < 3.5) this.away(p, 0.7, dt); if (this.ward <= 0) { this.tired = 5.5 * g.diff.slow; g.audio.play('ward', this.pos, 0.5, 0.6); if (d < 9 && !this.lost.has('armR')) this.zapIn = 0; } return; }
+    if (S === 'zap') { // the staff crackles: time to raise a shield, step aside or strike first
+      const T = 1.15 * g.diff.slow; this.face(p, 5, dt); this.staff(); this.arm = clamp(this.st / T); if (this.st < T - 0.28) this.aim.copy(p).setY(p.y - 0.1); for (let i = 0; i < 2; i++) if (rnd() < 0.7) g.fx.bolt(this.tip, _c.set(range(-1, 1), range(-1, 1), range(-1, 1)).multiplyScalar(0.12 + 0.3 * this.arm).add(this.tip), 0.004 + 0.004 * this.arm, 0.05, 2); if (rnd() < dt * 40) g.fx.burst(this.tip, '#8fc4ff', 1, 0.8, 0.05 + 0.09 * this.arm, 0.3, 0);
+      if (this.st > T) { this.set('bolt'); this.did = false; this.aim.sub(this.tip).normalize(); g.audio.play('zap', this.tip, 1.3); } return; }
+    if (S === 'bolt') { this.staff(); this.arm = 1; if (this.st > 0.36) { this.set('rest'); this.zapIn = range(5, 7.5) * g.diff.slow; return; } const res = g.beamHit(this.tip, this.aim); g.fx.bolt(this.tip, res.end, 0.011, 0.02 + Math.min(0.16, this.tip.distanceTo(res.end) * 0.03), 9, 1 - this.st * 1.6); g.fx.burst(res.end, res.what === 'shield' ? '#ffe9a0' : '#9fd0ff', 3, 3, 0.05, 0.3, 4);
+      if (!this.did && res.what !== 'none') { this.did = true; if (res.what === 'player') g.hurt(11 * g.diff.dmg, this.tip, 'zap'); else g.blockedBeam(res.end); } return; }
+    if (this.tired <= 0 && this.threatened(d)) { this.ward = 2.4; this.blows = 0; this.target = null; this.set('rest'); g.audio.play('bubble', this.pos, 1); return; }
+    if (this.zapIn <= 0 && d < 10 && !this.lost.has('armR') && (S !== 'heal' || this.zapIn < -2.5) && g.phase === 'fight') { this.target = null; this.set('zap'); g.audio.play('zapup', this.pos, 1, 1 / g.diff.slow); return; }
+    if (!this.target || !this.target.alive || this.target.hp >= this.target.maxHp || (this.pulse > 4 && this.state === 'heal')) { this.target = null; let best = 0.97; if (!this.lost.has('armL') && (this.state !== 'rest' || this.st > 2.2)) for (const e of g.enemies) if (e.alive && e !== this && e.counts && e.hp / e.maxHp < best && e.pos.distanceTo(this.pos) < 13) { best = e.hp / e.maxHp; this.target = e; } if (this.target) { this.pulse = 0; this.set('heal'); g.audio.play('mutter', this.pos, 0.8); } else if (this.state === 'heal') this.set('rest'); }
     if (this.target && this.state === 'heal') { this.face(this.target.pos, 5, dt); if (d < 2.6) this.away(p, 1.0, dt); if (this.st > 0.6) { this.pulse += dt; const v = 9 * dt * (this.target.maxHp < 20 ? 0.02 : 1) * g.diff.heal; this.target.heal(v); this.healed += v; this.stream(dt); } return; }
     this.face(p, 4, dt); if (d < 5) this.away(p, 1.35, dt); else if (d > 8.5) this.steer(p, 1.1, dt); else { _a.set(p.x - this.pos.x, 0, p.z - this.pos.z).normalize(); _b.set(_a.z * this.side, 0, -_a.x * this.side).multiplyScalar(2).add(this.pos); if (Math.hypot(_b.x, _b.z) > g.arena.R - 2) this.side *= -1; this.steer(_b, 0.6, dt); }
   }
+  private staff() { this.tip.set(0, 0.8, 0).applyMatrix4(this.rig.b.weapon.matrixWorld); }
+  protected onLost(part: Part) { this.target = null; this.stagger = Math.max(this.stagger, 1.2); if (part === 'armR' && (this.state === 'zap' || this.state === 'bolt')) this.set('rest'); }
   private away(p: Vector3, s: number, dt: number) { _a.set(this.pos.x - p.x, 0, this.pos.z - p.z).normalize(); _b.copy(this.pos).addScaledVector(_a, 2); const R = this.g.arena.R - 1.5, l = Math.hypot(_b.x, _b.z); if (l > R) { _b.multiplyScalar(R / l); _b.x += -_a.z * this.side * 2; _b.z += _a.x * this.side * 2; } this.steer(_b, s, dt); }
   private stream(dt: number) { const e = this.target!; this.mush.set(-0.2, -0.13, 0).applyMatrix4(this.rig.b.foreL.matrixWorld); _a.copy(e.pos); _a.y += e.flying ? 0 : 1.0; const T = 0.7; if (Math.random() < dt * 60) { _b.subVectors(_a, this.mush).divideScalar(T); _b.x += range(-0.35, 0.35); _b.y += range(-0.3, 0.5); _b.z += range(-0.35, 0.35); this.g.fx.mote(this.mush, _b, rnd() < 0.7 ? '#4dff7a' : '#d8ffb0', range(0.07, 0.15), T); } this.g.fx.beam(this.mush, _a, 0.018 + 0.008 * Math.sin(this.t * 22), '#3cff78', 0.5); if ((this.st % 0.9) < dt) { this.g.audio.play('heal', this.pos, 0.7); this.g.fx.burst(_a, '#5dff86', 8, 1, 0.08, 0.8, -1); } }
-  protected onHurt(h: Hit) { this.stagger = 0.9; this.knock.set(h.dir.x * 2, 0, h.dir.z * 2); this.set('rest'); this.g.audio.play('mutter', this.pos, 0.9, 1.5); }
+  protected onHurt(h: Hit, part: Part) { this.stagger = part === 'head' ? 1.2 : 0.9; this.knock.set(h.dir.x * 2, 0, h.dir.z * 2); this.set('rest'); this.g.audio.play('mutter', this.pos, 0.9, 1.5); }
   protected deathSound() { this.g.audio.play('mutter', this.pos, 1, 0.7); this.g.fx.burst(this.pos.clone().setY(1.1), { healer: '#9b4fd6', hermit: '#e23b3b', toadstool: '#3fb6d8', stump: '#ff8a3c' }[this.style], 22, 2.5, 0.09, 1, 3); }
-  animate(dt: number) { const b = this.rig.b, h = this.state === 'heal' && this.target ? 1 : 0, s = Math.hypot(this.vel.x, this.vel.z); this.raise = damp(this.raise, h, 7, dt); const u = this.raise; b.hips.position.y = this.rig.rest[0].y + Math.sin(this.t * (2 + s * 5)) * 0.02; b.hips.rotation.z = Math.sin(this.t * 5) * 0.05 * clamp(s); b.torso.rotation.x = lerp(-0.12, 0.08, u) + (this.stagger > 0 ? 0.35 : 0); b.armL.rotation.set(lerp(0.45, 1.75, u), 0, lerp(-0.35, -0.3, u)); b.foreL.rotation.x = lerp(0.9, 0.15, u) + 0.08 * Math.sin(this.t * 9) * u; b.armR.rotation.set(lerp(0.7, 1.1, u), 0, 0.2); b.foreR.rotation.x = lerp(0.8, 1.1, u); b.weapon.rotation.x = -(b.armR.rotation.x + b.foreR.rotation.x) - b.torso.rotation.x + 0.05; b.head.rotation.y = 0.15 * Math.sin(this.t * 1.7); this.rig.mat.glow.value = 1 + u * (1.4 + Math.sin(this.t * 12)); }
+  animate(dt: number) { const b = this.b, h = this.state === 'heal' && this.target ? 1 : 0, z = this.state === 'zap' || this.state === 'bolt' ? 1 : 0; this.arm = damp(this.arm, z ? this.arm : 0, 8, dt); const Z = this.arm, B = this.grown, s = Math.hypot(this.vel.x, this.vel.z); this.raise = damp(this.raise, h, 7, dt); const u = this.raise; b.hips.position.y = this.rig.rest[0].y + Math.sin(this.t * (2 + s * 5)) * 0.02; b.hips.rotation.z = Math.sin(this.t * 5) * 0.05 * clamp(s); b.torso.rotation.x = lerp(-0.12, 0.08, u) + (this.stagger > 0 ? 0.35 : 0); b.armL.rotation.set(lerp(0.45, 1.75, u), 0, lerp(-0.35, -0.3, u)); b.foreL.rotation.x = lerp(0.9, 0.15, u) + 0.08 * Math.sin(this.t * 9) * u; b.armL.rotation.x = lerp(b.armL.rotation.x, 2.3, B); b.armR.rotation.set(lerp(lerp(lerp(0.7, 1.1, u), 1.9, Z), 2.2, B), 0, 0.2); b.foreR.rotation.x = lerp(lerp(lerp(0.8, 1.1, u), 0.25, Z), 0.3, B); b.weapon.rotation.x = -(b.armR.rotation.x + b.foreR.rotation.x) - b.torso.rotation.x + 0.05 - (this.state === 'bolt' ? 0.7 : 0.25 * Z); b.head.rotation.y = 0.15 * Math.sin(this.t * 1.7); this.rig.mat.glow.value = 1 + u * (1.4 + Math.sin(this.t * 12)) + Z * (2 + 1.5 * Math.sin(this.t * 60)) + B; }
 }
 
 /* ---------------- Sky beast: hovers in a flock and spits wooden darts ---------------- */

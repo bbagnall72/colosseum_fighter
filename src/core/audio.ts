@@ -1,10 +1,14 @@
 import { Vector3 } from 'three';
+import cheer1Url from '../assets/cheer1.mp3?inline';
+import cheer2Url from '../assets/cheer2.mp3?inline';
+import cheer3Url from '../assets/cheer3.mp3?inline';
+import crowdUrl from '../assets/crowd.mp3?inline';
 import squeakUrl from '../assets/squeak.mp3?inline';
 import { clamp, rnd, TAU } from './util';
 
-/* Sound is synthesised at start-up into buffers, then played through 3D panners. The wheel squeak is a recording; its synthesised twin plays until that is ready. */
+/* Sound is synthesised at start-up into buffers, then played through 3D panners. The wheel squeak and the crowd are recordings; synthesised twins play if one cannot be used. */
 /** The seamless part of each recording, in seconds. */
-const LOOPS: Record<string, [number, number]> = { squeak: [0.15, 5.3375] };
+const LOOPS: Record<string, [number, number]> = { squeak: [0.15, 5.3375], crowd: [0.15, 14.15] };
 
 const SR = 32000;
 type Gen = (t: number, i: number) => number;
@@ -60,6 +64,10 @@ const DEFS: Record<string, [number, () => Gen]> = {
   charge: [0.9, () => { const o = saw(), q = osc(), f = lp(0.15); return (t) => (f(o(160 + 900 * t * t)) * 0.6 + q(320 + 1800 * t * t) * 0.35) * clamp(t * 1.6) * Math.min(1, (0.9 - t) * 20); }],
   laser: [0.55, () => { const o = saw(), q = saw(), f = lp(0.35); return (t) => f(o(880 - 700 * t) + q(887 - 690 * t)) * 0.55 * env(t, 0.004, 0.3); }],
   sizzle: [0.4, () => { const f = lp(0.6); return (t) => f(n()) * (0.5 + 0.5 * Math.random()) * Math.exp(-t / 0.13) * 0.8; }],
+  bubble: [0.8, () => { const os = [osc(), osc(), osc()]; return (t) => os.reduce((s, o, i) => s + o((190 + 420 * (t / 0.8) ** 0.6) * [1, 1.5, 2.02][i] * (1 + 0.012 * Math.sin(t * 40 + i))) * [0.6, 0.4, 0.3][i], 0) * Math.min(1, t * 12) * Math.exp(-t / 0.35); }],
+  ward: [0.9, () => { const fs = [620, 933, 1411, 2093, 3170], os = fs.map(osc); return (t) => os.reduce((s, o, i) => s + o(fs[i] * (1 + 0.02 * Math.exp(-t * 9) + 0.004 * Math.sin(t * 50 + i))) * Math.exp(-t / (0.32 / (1 + i * 0.4))) * 0.3, 0) + n() * Math.exp(-t / 0.01) * 0.3; }],
+  zapup: [1.2, () => { const s = saw(), h = lp(0.5); let g = 0; return (t) => { const u = t / 1.2; if (Math.random() < 0.004 + 0.012 * u) g = 1; g *= 0.985; const x = n(); return ((x - h(x)) * g * (0.4 + u) + s(58 + 50 * u) * 0.16 * u * (0.6 + 0.4 * Math.sin(t * 260))) * Math.min(1, (1.2 - t) * 30); }; }],
+  zap: [0.7, () => { const s = saw(), q = saw(), h = lp(0.35); let g = 1; return (t) => { if (Math.random() < 0.02) g = 0.5 + Math.random() * 0.5; g *= 0.996; const x = n(); return ((x - h(x) * 0.8) * g * 1.1 + (s(97 + 30 * Math.sin(t * 70)) + q(151)) * 0.32) * (t < 0.36 ? 1 : Math.exp(-(t - 0.36) / 0.07)) * Math.min(1, t * 400); }; }],
   heal: [0.9, () => { const os = [osc(), osc(), osc(), osc()], fs = [523, 659, 784, 1046]; return (t) => os.reduce((s, o, i) => { const v = o(fs[i] * (1 + 0.004 * Math.sin(t * 34))), u = t - i * 0.11; return s + (u > 0 ? v * env(u, 0.03, 0.24) : 0); }, 0) * 0.4; }],
   pickup: [1.4, () => { const os = [osc(), osc(), osc(), osc(), osc()], fs = [392, 523, 659, 784, 1046]; return (t) => os.reduce((s, o, i) => { const v = o(fs[i]), u = t - i * 0.1; return s + (u > 0 ? v * env(u, 0.01, 0.4) : 0); }, 0) * 0.4; }],
   click: [0.08, () => { const o = osc(); return (t) => o(900) * Math.exp(-t / 0.015); }],
@@ -103,7 +111,8 @@ export class Audio3D {
       this.sfx = c.createGain(); this.sfx.connect(this.master); this.mus = c.createGain(); this.mus.connect(this.master); this.volumes();
       for (const k of Object.keys(DEFS)) this.buf.set(k, this.render(DEFS[k]));
       void this.recording('squeak', squeakUrl);
-      const l = this.loopRaw('crowd', null, 0.12); this.crowdGain = l?.gain ?? null;
+      for (const [k, u] of [['cheer1', cheer1Url], ['cheer2', cheer2Url], ['cheer3', cheer3Url]]) void this.recording(k, u);
+      void this.recording('crowd', crowdUrl).then(() => { this.crowdGain = this.loopRaw('crowd', null, 0.05)?.gain ?? null; });
     } catch (e) { console.warn('No sound available', e); this.ctx = null; }
   }
   readonly recorded = new Set<string>();
@@ -135,6 +144,11 @@ export class Audio3D {
     const pan = pos ? this.panner(pos) : null; if (pan) { gain.connect(pan); pan.connect(this.sfx); } else gain.connect(this.sfx); src.start(0, Math.random() * b.duration); return { src, gain, pan };
   }
   loop(name: Sfx, pos: Vector3, vol = 0): LoopHandle { return new LoopHandle(this, this.loopRaw(name, pos, vol)); }
+  private cheered = -9; private turn = 0;
+  /** The stands cheer. Small cheers wait until the last one has died down a little. */
+  cheer(vol: number, big = false) {
+    const c = this.ctx, t = c?.currentTime ?? 0; this.log.push('cheer'); if (!c || (!big && t - this.cheered < 2.2)) return; this.cheered = t; const k = big ? 'cheer3' : 'cheer' + (1 + (this.turn++ % 2)); this.play((this.buf.has(k) ? k : 'cheer') as Sfx, null, vol, 1);
+  }
   crowd(level: number) { if (this.crowdGain) this.crowdGain.gain.setTargetAtTime(level, this.ctx!.currentTime, 0.6); }
   listener(pos: Vector3, fwd: Vector3, up: Vector3) {
     const l = this.ctx?.listener; if (!l) return;

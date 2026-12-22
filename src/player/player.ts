@@ -8,6 +8,8 @@ import { Enemy, Volume } from '../enemies/base';
 import { BLADE_END, BLADE_START, Bow, BOW_REST, makeGlove, makeShield, makeSword, WRIST } from '../models/weapons';
 
 const _v = v3(), _w = v3(), _q = new Quaternion(), _p = v3(), _c1 = v3(), _c2 = v3(), _a = v3(), _b = v3();
+/** Speed of the sword's tip, in metres a second, above which the air can be heard. */
+const SWISH = 7.5;
 interface WHand { pos: Vector3; quat: Quaternion; aimPos: Vector3; aimDir: Vector3; }
 const wh = (): WHand => ({ pos: v3(), quat: new Quaternion(), aimPos: v3(), aimDir: v3() });
 
@@ -69,7 +71,7 @@ export class Player {
     this.pb0.copy(this.blade0); this.pb1.copy(this.blade1); this.blade0.set(0, 0, -BLADE_START).applyQuaternion(this.sword.quaternion).add(this.main.pos); this.blade1.set(0, 0, -BLADE_END).applyQuaternion(this.sword.quaternion).add(this.main.pos);
     _v.set(0, 0, -BLADE_END).applyQuaternion(_q.premultiply(main.quat)).add(main.pos); // tip relative to the play space, so walking is not a swing
     if (this.fresh) { this.pb0.copy(this.blade0); this.pb1.copy(this.blade1); this.lt.copy(_v); this.tipSpeed = 0; this.fresh = false; } if (dt > 0) this.tipSpeed = Math.max(_v.distanceTo(this.lt) / dt, this.tipSpeed * Math.exp(-16 * dt)); this.lt.copy(_v);
-    if (melee && this.tipSpeed > 4.5 && this.time - this.swished > 0.35) { this.swished = this.time; this.swish = g.audio.playMoving('swing', this.swishAt(), clamp(0.45 + this.tipSpeed * 0.05, 0, 1), clamp(0.75 + this.tipSpeed * 0.035, 0.8, 1.3)); } else if (this.time - this.swished < 0.5) this.swish?.(this.swishAt());
+    if (melee && this.tipSpeed > SWISH && this.time - this.swished > 0.35) { this.swished = this.time; this.swish = g.audio.playMoving('swing', this.swishAt(), clamp(0.35 + (this.tipSpeed - SWISH) * 0.11, 0, 1), clamp(0.85 + (this.tipSpeed - SWISH) * 0.04, 0.85, 1.3)); } else if (this.time - this.swished < 0.5) this.swish?.(this.swishAt());
     g.fx.sword(melee ? this.blade0 : null, melee ? this.blade1 : null, this.tipSpeed); if (melee && live) this.strike();
     // shield: faces where the fist or the back of the forearm points
     if (S.shieldArm) this.shieldDir.set(-m, -0.25, -0.1); else this.shieldDir.set(-0.45 * m, -0.68, -0.55); this.shieldDir.normalize().applyQuaternion(this.off.quat); _w.set(0, 0, -1).applyQuaternion(this.off.quat); lookQuat(this.shieldDir, _w, this.shield.quaternion); this.shield.position.copy(this.off.pos).addScaledVector(this.shieldDir, 0.03); this.shieldPos.copy(this.off.pos).addScaledVector(this.shieldDir, 0.09);
@@ -83,7 +85,7 @@ export class Player {
       let v: Volume | null = null; for (let i = 1; i <= N; i++) { const t = i / N; _a.lerpVectors(this.pb0, this.blade0, t); _b.lerpVectors(this.pb1, this.blade1, t); const h = e.touch(_a, _b, 0.03, _p); if (h && (!v || !h.armor)) { v = h; _c1.copy(_p); if (!h.armor) break; } }
       if (!v) continue; this.cool.set(e, this.time); _w.subVectors(this.blade1, this.pb1); _w.y *= 0.3; _w.normalize(); _v.subVectors(e.pos, this.head).setY(0).normalize(); _w.addScaledVector(_v, 0.8).normalize();
       const dmg = clamp(14 + this.tipSpeed * 2.6, 16, 42), r = e.hit({ dmg, dir: _w.clone(), point: _c1.clone(), kind: 'blade', vol: v }), h = this.hands.main; g.stats.swings++;
-      if (r === 'clang') { g.clang(_c1); h.pulse(1, 140); } else if (r === 'hurt') { g.audio.play('hit', _c1, 1); g.audio.play(e.kind === 'sky' ? 'wood' : 'bone', _c1, 0.7); g.fx.burst(_c1, '#ffe6b0', 12, 3.4, 0.05, 0.4, 7, _w); h.pulse(0.75, 70); }
+      if (r === 'clang') { g.clang(_c1, e); h.pulse(1, 140); } else if (r === 'hurt') { g.audio.play('hit', _c1, 1); g.audio.play(e.kind === 'sky' ? 'wood' : 'bone', _c1, 0.7); g.fx.burst(_c1, '#ffe6b0', 12, 3.4, 0.05, 0.4, 7, _w); h.pulse(0.75, 70); }
     }
     if (this.cool.size > 30) this.cool.clear();
   }

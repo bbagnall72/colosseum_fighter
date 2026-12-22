@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, CircleGeometry, Color, ColorRepresentation, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, NormalBlending,
+  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, CircleGeometry, Color, ColorRepresentation, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, NormalBlending,
   Object3D, PlaneGeometry, Points, Quaternion, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three';
 import { softDot } from './textures';
@@ -36,18 +36,29 @@ export class Fx {
     const bar = (c: string, o: number) => { const m = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ color: c, depthTest: false, transparent: true, fog: false }), 24); m.frustumCulled = false; m.renderOrder = o; return m; };
     this.barBg = bar('#1a0f0a', 70); this.barFg = bar('#ffffff', 71); for (let i = 0; i < 24; i++) this.barFg.setColorAt(i, _c.set('#fff'));
     const cg = new CylinderGeometry(1, 1, 1, 8, 1, true); cg.translate(0, 0.5, 0);
-    for (let i = 0; i < 10; i++) { const m = new Mesh(cg, new MeshBasicMaterial({ color: '#ff3020', transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false })); m.visible = false; m.frustumCulled = false; m.renderOrder = 62; this.beams.push(m); this.root.add(m); }
+    for (let i = 0; i < 26; i++) { const m = new Mesh(cg, new MeshBasicMaterial({ color: '#ff3020', transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false })); m.visible = false; m.frustumCulled = false; m.renderOrder = 62; this.beams.push(m); this.root.add(m); }
     const N = 10, g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(N * 6), 3).setUsage(DynamicDrawUsage)); g.setAttribute('al', new BufferAttribute(new Float32Array(N * 2), 1).setUsage(DynamicDrawUsage)); const ix: number[] = []; for (let i = 0; i < N - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(ix);
     this.trail = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, vertexShader: 'attribute float al; varying float a; void main(){ a=al; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying float a; void main(){ gl_FragColor=vec4(vec3(.75,.88,1.)*a,1.); }' })); this.trail.frustumCulled = false; this.trail.renderOrder = 61;
-    this.root.add(this.glow.points, this.dust.points, this.shadows, this.barBg, this.barFg, this.trail);
+    this.root.add(this.glow.points, this.dust.points, this.shadows, this.barBg, this.barFg, this.trail, this.bubbles);
   }
+  /** Magic shields: see-through, bright at the edge, with ripples running over them when they are struck. */
+  private bubbles = (() => {
+    const g = new SphereGeometry(1, 30, 20); g.setAttribute('k', new InstancedBufferAttribute(new Float32Array(8), 2).setUsage(DynamicDrawUsage));
+    const m = new InstancedMesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { t: { value: 0 } },
+      vertexShader: 'attribute vec2 k; varying vec2 q; varying vec3 n,v,o; void main(){ q=k; o=position; vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); n=normalize(position); v=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }',
+      fragmentShader: 'uniform float t; varying vec2 q; varying vec3 n,v,o; void main(){ float e=1.-abs(dot(normalize(n),normalize(v))); float w=.5+.5*sin(o.y*17.+t*3.+3.*sin(o.x*6.+t)+2.*sin(o.z*7.-t*1.4)); float a=q.x*(.1+.95*pow(e,2.2)+.14*pow(w,5.))+q.y*(.22+.5*w); vec3 c=mix(vec3(.25,.75,1.),vec3(.75,.5,1.),.5+.5*sin(o.y*3.+t*2.)); gl_FragColor=vec4(mix(c,vec3(1.),q.y*.6)*a,1.); }' }), 4); m.frustumCulled = false; m.renderOrder = 61; m.count = 0; return m;
+  })(); private nbb = 0;
+  /** `k` is how solid the shield is, `hit` how brightly it flashes; both 0 to 1. */
+  bubble(p: Vector3, r: number, k: number, hit: number) { if (this.nbb > 3) return; const a = this.bubbles.geometry.attributes.k as InstancedBufferAttribute; a.setXY(this.nbb, k, hit); a.needsUpdate = true; this.bubbles.setMatrixAt(this.nbb++, _m.makeScale(r, r, r).setPosition(p)); this.bubbles.instanceMatrix.needsUpdate = true; }
+  /** A crackling bolt between two points; it takes a new path every time it is drawn. */
+  bolt(a: Vector3, b: Vector3, r: number, wild: number, n = 6, alpha = 1) { const p = v3().copy(a), q = v3(); for (let i = 1; i <= n; i++) { q.lerpVectors(a, b, i / n); if (i < n) q.add(_a.set(range(-1, 1), range(-1, 1), range(-1, 1)).multiplyScalar(wild)); this.beam(p, q, r * 2.6, '#4a7dff', 0.4 * alpha); this.beam(p, q, r, '#e4f2ff', alpha); p.copy(q); } }
   setViewport(h: number) { this.glow.u.h.value = this.dust.u.h.value = h; }
   /** Glowing burst: sparks, magic, embers. */
   burst(p: Vector3, color: ColorRepresentation, n = 14, speed = 3, size = 0.05, life = 0.5, grav = 6, dir?: Vector3) { _c.set(color); n = Math.ceil(n * this.quality); for (let i = 0; i < n; i++) { _a.set(range(-1, 1), range(-1, 1), range(-1, 1)).normalize(); if (dir) _a.addScaledVector(dir, 0.9); const s = speed * range(0.35, 1); this.glow.add(p, _a.x * s, _a.y * s, _a.z * s, _c, 1, size * range(0.6, 1.3), life * range(0.6, 1.2), grav); } }
   puff(p: Vector3, color: ColorRepresentation, n = 8, speed = 1, size = 0.35, life = 0.8) { _c.set(color); n = Math.ceil(n * this.quality); for (let i = 0; i < n; i++) this.dust.add(p, range(-1, 1) * speed, range(0.1, 0.8) * speed, range(-1, 1) * speed, _c, 0.45, size * range(0.6, 1.3), life * range(0.7, 1.2), 0); }
   mote(p: Vector3, v: Vector3, color: ColorRepresentation, size: number, life: number) { this.glow.add(p, v.x, v.y, v.z, _c.set(color), 0.9, size, life, 0); }
 
-  begin() { this.ns = this.nb = this.nbm = 0; }
+  begin() { this.ns = this.nb = this.nbm = this.nbb = 0; }
   shadow(x: number, z: number, r: number) { if (this.ns < 40 && r > 0.02) this.shadows.setMatrixAt(this.ns++, _m.compose(_a.set(x, 0.018 + this.ns * 0.0004, z), FLAT, _s.set(r * 1.5, r * 1.5, 1))); }
   bar(p: Vector3, k: number, cam: Quaternion, w = 0.5, color = '#e2412e') {
     if (this.nb >= 24) return; const i = this.nb++; this.barBg.setMatrixAt(i, _m.compose(p, cam, _s.set(w + 0.03, 0.075, 1)));
@@ -61,6 +72,7 @@ export class Fx {
   }
   end(dt: number, near: Vector3) {
     this.shadows.count = this.ns; this.shadows.instanceMatrix.needsUpdate = true; this.barBg.count = this.barFg.count = this.nb; this.barBg.visible = this.barFg.visible = this.nb > 0; this.barBg.instanceMatrix.needsUpdate = this.barFg.instanceMatrix.needsUpdate = true; if (this.barFg.instanceColor) this.barFg.instanceColor.needsUpdate = true;
+    this.bubbles.count = this.nbb; (this.bubbles.material as ShaderMaterial).uniforms.t.value += dt;
     for (let i = this.nbm; i < this.beams.length; i++) this.beams[i].visible = false;
     if (this.ambient && Math.random() < dt * 14 * this.quality) { _a.set(near.x + range(-7, 7), range(0.2, 4), near.z + range(-7, 7)); this.mote(_a, _b.set(range(-0.2, 0.2), range(0.02, 0.25), range(-0.2, 0.2)), this.ambient, range(0.02, 0.05), range(3, 6)); }
     this.glow.update(dt); this.dust.update(dt);
