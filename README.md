@@ -1,0 +1,27 @@
+# Colosseum Fighter
+
+A sword, shield and bow game for the Meta Quest 3. It runs in the headset's own browser through WebXR, so there is nothing to install: open the page and press **Enter VR**. It also plays on a computer with a mouse and keyboard.
+
+Choose an arena, beat three waves, then walk through the doors to the next one. You start with a sword and earn the shield and the bow.
+
+| | Quest | Computer |
+|---|---|---|
+| Move / turn | Left stick / right stick | WASD / mouse |
+| Sword | Swing it | Left click |
+| Shield | Hold it toward the attack | Hold right click |
+| Bow | Hold the trigger at the string, pull back, let go | Hold left click, let go |
+| Switch weapons | A or X | Q |
+| Menu | B or Y | Tab |
+
+## Development
+
+```
+npm install
+npm run dev        # http://localhost:5173, and gallery.html for single models
+npm run build      # type-check and build to dist/
+npm test           # needs Playwright; set PW to its path if it is not in this project
+```
+
+Everything is made in code: models (`src/models`), textures and sound (`src/core`), and arenas (`src/arenas`). Enemy behaviour is in `src/enemies` and the waves are listed in `src/game/waves.ts`.
+
+`npm test` checks the game rules, has a robot play the whole game, and runs it through Meta's simulated Quest 3 (IWER).

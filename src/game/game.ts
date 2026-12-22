@@ -1,0 +1,152 @@
+import { Group, Object3D, PerspectiveCamera, Scene, Texture, Vector3, WebGLRenderer } from 'three';
+import { Arena } from '../arenas/arena';
+import { makeArena, makeHub } from '../arenas/build';
+import { THEMES } from '../arenas/themes';
+import { Audio3D } from '../core/audio';
+import { Fx, Veil } from '../core/fx';
+import { Input } from '../core/input';
+import { charMaterial, geo, part, prop } from '../core/kit';
+import { fresh, load, Save, store } from '../core/save';
+import { clamp, damp, range, rnd, turnTo, v3 } from '../core/util';
+import { Enemy } from '../enemies/base';
+import { Dummy, EnemyType, spawnEnemy, Toilet } from '../enemies/creatures';
+import { arrowGeometry, Bow, makeShield } from '../models/weapons';
+import { Player } from '../player/player';
+import { Shots } from './shots';
+import { Banner, Button, Hud, Panel } from './ui';
+import { WAVES } from './waves';
+
+export type Phase = 'hub' | 'ready' | 'fight' | 'rest' | 'reward' | 'cleared' | 'dead';
+const DIFFS = [{ dmg: 0.55, slow: 1.35, hp: 0.8, heal: 0.6, tokens: 1 }, { dmg: 1, slow: 1, hp: 1, heal: 1, tokens: 1 }, { dmg: 1.4, slow: 0.8, hp: 1.25, heal: 1.4, tokens: 2 }];
+const _a = v3(), _b = v3(), _c = v3();
+
+export class Game {
+  scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
+  phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: Texture | null = null;
+  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private prize: { root: Group; item: Object3D; kind: 'shield' | 'bow'; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0 };
+  /** Set when a session ends, so the page can show the start screen again. */
+  onQuit: () => void = () => {};
+  constructor(public renderer: WebGLRenderer) {
+    this.veil = new Veil(this.cam); this.scene.add(this.fx.root); this.player = new Player(this, this.cam, prop([arrowGeometry()].map((g) => g), charMaterial())); this.shots = new Shots(this, this.scene);
+    this.menu = new Panel(() => ({ title: 'Paused', buttons: [{ label: 'Keep fighting', wide: true, act: () => this.pause(false) }, ...(this.level >= 0 ? [{ label: 'Restart this arena', act: () => { this.pause(false); this.go(() => this.loadArena(this.level)); } }, { label: 'Back to the hall', act: () => { this.pause(false); this.go(() => this.loadHub()); } }] : []), ...this.settings()] }));
+    this.board = new Panel(() => ({ title: 'Settings', buttons: this.settings(true) })); this.menu.root.visible = false; this.scene.add(this.menu.root, this.menu.dot, this.menu.ray, this.board.root, this.board.dot, this.board.ray, this.hud.b.mesh, this.banner.b.mesh);
+    this.audio.musicVol = this.save.settings.music; this.loadHub(true);
+  }
+  get diff() { return DIFFS[this.save.settings.difficulty]; }
+  private settings(full = false): Button[] {
+    const s = this.save.settings, up = () => { store(this.save); }; const b: Button[] = [
+      { label: 'Difficulty: ' + ['Easy', 'Normal', 'Hard'][s.difficulty], act: () => { s.difficulty = ((s.difficulty + 1) % 3) as 0; up(); } }, { label: 'Aim help: ' + (s.aim ? 'On' : 'Off'), act: () => { s.aim = !s.aim; up(); } },
+      { label: 'Turning: ' + (s.snap ? 'Snap' : 'Smooth'), act: () => { s.snap = !s.snap; up(); } }, { label: 'Comfort tunnel: ' + (s.vignette ? 'On' : 'Off'), act: () => { s.vignette = !s.vignette; up(); } },
+      { label: 'Sword hand: ' + (s.left ? 'Left' : 'Right'), act: () => { s.left = !s.left; up(); } }, { label: 'Sword tilt: ' + ['Upright', 'Middle', 'Forward'][s.swordTilt], act: () => { s.swordTilt = (s.swordTilt + 1) % 3; up(); } },
+      { label: 'Shield: ' + (s.shieldArm ? 'On forearm' : 'In fist'), act: () => { s.shieldArm = !s.shieldArm; up(); } }, { label: 'Playing: ' + (s.seated ? 'Seated' : 'Standing'), act: () => { s.seated = !s.seated; up(); } },
+      { label: 'Music: ' + (s.music === 0 ? 'Off' : s.music < 0.7 ? 'Low' : 'High'), act: () => { s.music = s.music === 0 ? 0.5 : s.music < 0.7 ? 1 : 0; this.audio.musicVol = s.music; this.audio.volumes(); up(); } } ];
+    if (full) b.push({ label: 'Start over', act: () => { const set = this.save.settings; this.save = fresh(); this.save.settings = set; this.player.mode = 'melee'; up(); this.banner.show('Fresh start', 'You have only your sword.', this.player.head, this.player.yaw); } }); return b;
+  }
+
+  /* ---- Moving between places ---- */
+  go(f: () => void) { if (this.then) return; this.fadeTo = 1; this.then = f; }
+  get travelling() { return !!this.then; }
+  private swap(a: Arena) {
+    for (const e of this.enemies) e.remove(); this.enemies.length = 0; this.tokens.clear(); this.shots?.clear(); this.queue.length = 0; if (this.prize) { this.prize.root.removeFromParent(); this.prize = null; }
+    this.arena?.dispose(); this.env?.dispose(); this.arena = a; a.addTo(this.scene); this.env = a.makeEnv(this.renderer); this.scene.environment = this.env; this.scene.environmentIntensity = a.T.env; this.audio.music(a.T.tune); this.fx.ambient = a.T.id === 'mushroom' ? '#8dffb8' : a.T.id === 'night' ? '#ff8a3a' : a.T.id === 'hub' ? '#ffc070' : a.T.id === 'bamboo' ? '#fff0c0' : null;
+    this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true; this.banner.b.mesh.visible = false;
+  }
+  loadHub(first = false) {
+    this.swap(makeHub()); this.level = -1; this.set('hub'); this.player.hp = 100; this.player.place(0, 3.4, 0); this.audio.intensity = 0; this.audio.crowd(0.03);
+    const d = new Dummy(this); d.place(v3(-4.4, 0, 2.6), -Math.PI / 2); this.enemies.push(d); const b = this.board.root; b.visible = true; b.position.set(4.9, 1.45, 2.2); b.rotation.y = -Math.PI / 2 - 0.1; this.board.redraw(); if (!first) store(this.save);
+    this.greet = this.save.beaten ? 'You are the champion!' : 'Walk into a doorway to choose an arena'; this.greeted = false;
+  }
+  private greet = ''; private greeted = false;
+  loadArena(i: number, wave = 0) {
+    this.swap(makeArena(i)); this.board.root.visible = false; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
+    if (i > 0 && !this.save.shield) this.save.shield = true; if (i > 0 && !this.save.bow) this.save.bow = true; if (i === 0 && wave === 0 && !this.save.bow) this.player.mode = 'melee';
+    this.save.best = Math.max(this.save.best, i); store(this.save); this.audio.crowd(0.12); this.set('ready');
+  }
+  private set(p: Phase) { this.phase = p; this.pt = 0; }
+  pause(on: boolean) {
+    if (on === this.paused) return; this.paused = on; const r = this.menu.root; r.visible = on; if (on) { const p = this.player; r.position.set(p.head.x - Math.sin(p.yaw) * 1.5, p.head.y - 0.1, p.head.z - Math.cos(p.yaw) * 1.5); r.rotation.y = p.yaw; this.menu.redraw(); } else { this.menu.hidePointer(); store(this.save); }
+  }
+
+  /* ---- Services used by enemies ---- */
+  /** Angle around the player for a slot in -1..1, spread over the side the player has been facing. */
+  frontAngle(k: number) { return this.frontYaw + Math.PI + k * 1.1; }
+  request(e: Enemy) { if (this.tokens.has(e)) return true; const max = this.diff.tokens + (this.level >= 1 ? 1 : 0) + (this.level >= 4 ? 1 : 0); if (this.tokens.size >= max || this.phase !== 'fight') return false; const d = e.pos.distanceTo(this.player.head); for (const o of this.enemies) if (o !== e && o.alive && !o.flying && !this.tokens.has(o) && o.kind !== 'healer' && !(o instanceof Toilet) && o.pos.distanceTo(this.player.head) < d - 1) return false; this.tokens.add(e); return true; }
+  release(e: Enemy) { this.tokens.delete(e); }
+  toiletTurn(t: Toilet) { let n = 0; for (const e of this.enemies) if (e instanceof Toilet && e !== t && e.alive && !['go', 'enter', 'shut'].includes(e.state)) n++; return n < (this.level >= 4 || this.wave >= 2 ? 2 : 1); }
+  melee(e: Enemy, dmg: number, reach: number) {
+    const p = this.player, d = Math.hypot(p.head.x - e.pos.x, p.head.z - e.pos.z); if (d > reach || this.phase !== 'fight') return; _a.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw)); if (_a.x * (p.head.x - e.pos.x) + _a.z * (p.head.z - e.pos.z) < 0.3 * d) return;
+    const b = p.blocks(_b.copy(e.pos).setY(p.head.y)); if (b) { const at = b === 'shield' ? p.shieldPos : _c.lerpVectors(p.blade0, p.blade1, 0.6); this.audio.play(b === 'shield' ? 'block' : 'parry', at, 1.2); this.fx.burst(at, '#ffe08a', 20, 3.6, 0.06, 0.4, 7); (b === 'shield' ? p.hands.off : p.hands.main).pulse(1, 130); this.stats.blocks++; e.blocked(); this.arena.cheer = Math.max(this.arena.cheer, 0.5); if (b === 'sword' && e.kind === 'brute') this.hurt(dmg * 0.4 * this.diff.dmg, e.pos, 'melee'); return; }
+    this.hurt(dmg * this.diff.dmg, e.pos, 'melee');
+  }
+  hurt(v: number, _from: Vector3, kind: string) {
+    const p = this.player; if (p.hp <= 0 || this.phase !== 'fight') return; p.hp -= v; p.lastHurt = p.time; p.hurtFlash = Math.max(p.hurtFlash, clamp(0.35 + v / 25)); this.stats.hurt += v; this.audio.play(kind === 'laser' ? 'sizzle' : 'hurt', null, kind === 'dart' ? 0.6 : 1.1); for (const h of [p.hands.main, p.hands.off]) h.pulse(clamp(0.3 + v / 30), 90);
+    if (p.hp <= 0) { p.hp = 0; this.stats.deaths++; this.set('dead'); this.audio.play('lose', null, 1); this.banner.show('You have fallen', 'Get ready to try this wave again', p.head, p.yaw, 3); this.audio.intensity = 0; }
+  }
+  blockedBeam(at: Vector3) { this.audio.play('sizzle', at, 1); this.audio.play('block', at, 0.7, 1.5); this.player.hands.off.pulse(0.9, 200); this.stats.blocks++; }
+  clang(at: Vector3) { this.audio.play('clang', at, 1.3); this.fx.burst(at, '#fff2b0', 22, 4.5, 0.045, 0.35, 8); this.stats.clangs++; }
+  beamHit(from: Vector3, dir: Vector3): { end: Vector3; what: 'shield' | 'player' | 'none' } {
+    let L = 24; for (let s = 0.5; s < 24; s += 0.25) if (this.arena.blocked(_a.copy(from).addScaledVector(dir, s))) { L = s; break; } const end = v3().copy(from).addScaledVector(dir, L); const g = this.player.guard(from, end, _b, false); if (g) return { end: _b.clone(), what: 'shield' };
+    if (this.player.bodyHit(from, end, 0.05)) { const d = from.distanceTo(this.player.head) - 0.25; return { end: end.copy(from).addScaledVector(dir, d), what: 'player' }; } return { end, what: 'none' };
+  }
+  /** Bends an arrow slightly toward a target close to its line. */
+  assist(from: Vector3, dir: Vector3): Vector3 {
+    if (!this.save.settings.aim) return dir; let best = 0.085, to: Vector3 | null = null; for (const e of this.enemies) { if (!e.alive || (e instanceof Toilet && !e.exposed)) continue; const v = e instanceof Toilet ? e.vols[0] : e.vols[0]; _a.addVectors(v.wa, v.wb).multiplyScalar(0.5); const d = _a.distanceTo(from); _a.addScaledVector(e.vel, d / 30); _a.y += (0.5 * 4.5 * d * d) / 900; _a.sub(from).normalize(); const a = Math.acos(clamp(_a.dot(dir), -1, 1)); if (a < best) { best = a; to = _a.clone(); } }
+    return to ? dir.lerp(to, 0.75).normalize() : dir;
+  }
+  onKill(e: Enemy) { this.release(e); if (!e.counts) return; this.stats.kills++; this.arena.cheer = 1; this.audio.play('cheer', null, 0.35, range(0.9, 1.1), 1.2); }
+
+  /* ---- Waves ---- */
+  private startWave() { const w = WAVES[this.level][this.wave]; this.queue = [...w.foes]; this.spawnT = 1.2; this.set('fight'); for (const g of this.arena.gates()) g.target = 1; this.audio.play('horn', null, 0.8); this.audio.play('door', this.arena.gates()[0].pos, 0.6, 1.5); this.banner.show(`Wave ${this.wave + 1}`, w.hint ?? '', this.player.head, this.player.yaw, w.hint ? 5 : 2.6); this.audio.intensity = 1; }
+  private spawn(t: EnemyType) { const e = spawnEnemy(this, t); if (e.flying) { const a = this.frontAngle(range(-0.8, 0.8)); e.place(v3(Math.sin(a) * 9, 10, Math.cos(a) * 9), a); } else { const gs = this.arena.gates(), g = gs[this.gateI++ % gs.length]; e.place(v3(g.dir.x * (this.arena.R + 2.4), 0, g.dir.z * (this.arena.R + 2.4)), Math.atan2(g.dir.x, g.dir.z)); } this.enemies.push(e); if (t === 'king') { this.audio.play('horn', e.pos, 1.2, 0.7); } return e; }
+  get foesLeft() { return this.queue.length + this.enemies.filter((e) => e.alive && e.counts).length; }
+  private offer(kind: 'shield' | 'bow') {
+    const root = new Group(), p = this.player, item = kind === 'shield' ? makeShield() : new Bow().root, ped = prop([part(geo.cyl(0.24, 0.3, 0.12, 20), '#e8cfa6', { p: [0, 0.94, 0] }), part(geo.cyl(0.17, 0.2, 0.84, 16), '#d9bd90', { p: [0, 0.48, 0] }), part(geo.cyl(0.3, 0.34, 0.12, 20), '#e8cfa6', { p: [0, 0.06, 0] }), part(geo.torus(0.25, 0.02, 24, 6), '#e0b04a', { p: [0, 0.99, 0], r: [Math.PI / 2, 0, 0], metal: 0.9, rough: 0.3 })]);
+    item.position.y = 1.4; root.add(ped, item); _a.set(p.head.x - Math.sin(p.yaw) * 1.7, 0, p.head.z - Math.cos(p.yaw) * 1.7); this.arena.collide(_a, 0.6); root.position.copy(_a).setY(-1.9); this.scene.add(root); this.prize = { root, item, kind, y: -1.9 }; this.set('reward'); this.audio.play('door', _a, 0.6, 1.4);
+    this.banner.show(kind === 'shield' ? 'A shield!' : 'A bow!', 'Reach out and take it', p.head, p.yaw, 6);
+  }
+  private takePrize() { const z = this.prize!; this.save[z.kind] = true; store(this.save); this.audio.play('pickup', null, 1); this.fx.burst(z.root.position.clone().setY(1.4), '#ffe27a', 40, 3, 0.08, 0.9, 2); for (const h of [this.player.hands.main, this.player.hands.off]) h.pulse(0.8, 200); z.root.removeFromParent(); this.prize = null; const btn = this.input.mode === 'desktop' ? 'Press Q' : 'Press A or X';
+    this.banner.show(z.kind === 'shield' ? 'Shield ready' : 'Bow ready', z.kind === 'shield' ? 'Hold it toward an attacker to block' : `${btn} to switch between sword and bow`, this.player.head, this.player.yaw, 4.5); this.afterReward(); }
+  private afterReward() { if (this.wave >= 2) this.clear(); else { this.wave++; this.set('rest'); } }
+  private clear() {
+    this.set('cleared'); this.audio.intensity = 0; this.audio.play('victory', null, 0.9); this.arena.cheer = 1; const x = this.arena.exit()!; x.target = 1; this.audio.play('door', x.pos, 1); const last = this.level >= THEMES.length - 1; if (last) this.save.beaten = true; store(this.save); this.save.best = Math.max(this.save.best, Math.min(this.level + 1, THEMES.length - 1));
+    this.banner.show(last ? 'Champion!' : 'Arena cleared!', last ? 'You beat every arena. Walk through\nthe doors to return to the hall.' : `Walk through the doors to the\n${THEMES[this.level + 1].name}`, this.player.head, this.player.yaw, 7);
+  }
+  private flow(dt: number) {
+    this.pt += dt; const p = this.player;
+    switch (this.phase) {
+      case 'hub': if (!this.greeted && this.fade < 0.1) { this.greeted = true; this.banner.show('Colosseum Fighter', this.greet + (this.input.mode === 'desktop' ? '' : '\nLeft stick walks, right stick turns'), p.head, p.yaw, 7); } break;
+      case 'ready': if (this.pt > 0.8 && this.pt - dt <= 0.8) this.banner.show(this.arena.T.name, this.arena.T.blurb, p.head, p.yaw, 2.6); if (this.pt > 3.8) this.startWave(); break;
+      case 'fight': {
+        const w = WAVES[this.level][this.wave], alive = this.enemies.filter((e) => e.alive && e.counts).length; this.spawnT -= dt; if (this.queue.length && alive < w.max && this.spawnT <= 0) { this.spawn(this.queue.shift()!); this.spawnT = alive < 1 ? 0.9 : range(1.4, 2.6); }
+        if (!this.queue.length && !this.enemies.some((e) => e.entering && e.alive)) for (const g of this.arena.gates()) g.target = 0;
+        if (this.foesLeft === 0) { p.hp = Math.min(100, p.hp + 40); this.arena.cheer = 1; this.audio.play('cheer', null, 0.7); this.audio.intensity = 0.2; for (const g of this.arena.gates()) g.target = 0; const r = w.reward; if (r && !this.save[r]) this.offer(r); else if (this.wave >= 2) this.clear(); else { this.wave++; this.set('rest'); this.banner.show('Wave cleared!', this.wave === 2 ? 'One more wave' : 'Catch your breath', p.head, p.yaw, 2.6); } } break; }
+      case 'rest': if (this.pt > 5) this.startWave(); break;
+      case 'reward': { const z = this.prize!; z.y = damp(z.y, 0, 2.2, dt); z.root.position.y = z.y; z.item.rotation.y += dt * 1.4; z.item.position.y = 1.4 + Math.sin(this.time * 2) * 0.04; if (rnd() < dt * 12) this.fx.mote(_a.copy(z.root.position).add(_b.set(range(-0.3, 0.3), 1.1, range(-0.3, 0.3))), _c.set(0, 0.6, 0), '#ffe27a', 0.05, 1.2); if (z.y > -0.35) { _a.copy(z.root.position).setY(1.4 + z.y); if (Math.min(_a.distanceTo(p.main.pos), _a.distanceTo(p.off.pos)) < 0.38 || Math.hypot(p.head.x - _a.x, p.head.z - _a.z) < 0.75) this.takePrize(); } break; }
+      case 'dead': if (this.pt > 2.6 && !this.then) this.go(() => this.loadArena(this.level, this.wave)); break;
+      case 'cleared': break;
+    }
+    if ((this.phase === 'hub' || this.phase === 'cleared') && !this.then) { const d = this.arena.inDoorway(p.head); if (d) { this.audio.play('pickup', null, 0.5, 0.8); const n = d.kind === 'portal' ? d.theme : this.level + 1; this.go(() => (n < THEMES.length ? this.loadArena(n) : this.loadHub())); } }
+  }
+
+  /* ---- Frame ---- */
+  update(dt: number, frame: XRFrame | null = null, ref: XRReferenceSpace | null = null) {
+    this.time += dt; const p = this.player, I = this.input; I.update(dt, frame, ref, { leftHanded: this.save.settings.left, bow: p.mode === 'bow', menu: this.paused || (this.phase === 'hub' && this.lookingAtBoard()) });
+    this.fade = clamp(this.fade + clamp(this.fadeTo - this.fade, -dt * 2.4, dt * 2.4)); if (this.then && this.fade >= 1) { const f = this.then; f(); this.then = null; this.fadeTo = 0; }
+    if (I.left.bDown || I.right.bDown) this.pause(!this.paused); if (!this.paused) p.move(dt); else p.toWorld(0); const live = !this.paused && !this.then; this.fx.begin();
+    let ui = false; const aim = p.main.aimPos, st = I.mode === 'desktop' ? _c.copy(p.main.aimPos).setY(p.main.aimPos.y - 0.15) : aim; if (this.paused) ui = this.menu.point(aim, p.main.aimDir, p.hands.main.trigDown, st); else if (this.phase === 'hub') ui = this.board.point(aim, p.main.aimDir, p.hands.main.trigDown, st);
+    p.update(dt, live && !ui); if (this.paused) dt = 0;
+    if (dt > 0) {
+      this.frontYaw = turnTo(this.frontYaw, p.yaw, dt * 0.9); for (const e of this.enemies) e.update(dt); this.separate(); for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].gone) this.enemies.splice(i, 1); this.shots.update(dt); if (!this.then) this.flow(dt);
+    }
+    this.arena.update(dt); this.banner.update(dt); this.overlays(dt); this.fx.end(dt, p.head); this.audio.crowd(this.level < 0 ? 0.03 : 0.08 + this.arena.cheer * 0.22); this.audio.tickMusic();
+    _a.set(0, 0, -1).applyQuaternion(p.headQuat); _b.set(0, 1, 0).applyQuaternion(p.headQuat); this.audio.listener(p.head, _a, _b); this.arena.sky.position.set(p.head.x, 0, p.head.z);
+    this.veil.set(this.fade, p.tunnel, p.hurtFlash * 0.8, this.phase === 'dead' ? 1 : p.hp < 30 && this.level >= 0 ? 0.35 + 0.15 * Math.sin(this.time * 5) : 0);
+  }
+  private lookingAtBoard() { return this.board.dot.visible; }
+  private separate() { const E = this.enemies; for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) { const a = E[i], b = E[j]; if (!a.alive || !b.alive || a.flying !== b.flying || a.entering !== b.entering) continue; const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, dy = a.flying ? b.pos.y - a.pos.y : 0, d = Math.hypot(dx, dy, dz) || 0.01, m = a.flying ? 1.7 : a.radius + b.radius + 0.25; if (d < m) { const k = ((m - d) / d) * 0.12; a.pos.x -= dx * k; a.pos.z -= dz * k; b.pos.x += dx * k; b.pos.z += dz * k; } } }
+  private overlays(dt: number) {
+    const p = this.player; this.fx.shadow(p.head.x, p.head.z, 0.28);
+    for (const e of this.enemies) { if (!e.alive) continue; const h = e.flying ? clamp(1 - e.pos.y / 9, 0.3, 1) : 1; this.fx.shadow(e.pos.x, e.pos.z, e.shadow * h); e.shown -= dt; if (e.shown > 0 || e.kind === 'king' || (e instanceof Toilet && e.hp < e.maxHp)) this.fx.bar(_a.set(e.pos.x, e.pos.y + e.barY, e.pos.z), clamp(e.hp / e.maxHp), p.headQuat, e.kind === 'king' ? 1.4 : e.kind === 'brute' ? 0.8 : 0.5, e.kind === 'king' ? '#ffb020' : '#e2412e'); }
+    _a.set(0, 0, -1).applyQuaternion(p.headQuat); const flat = this.input.mode === 'desktop'; this.hud.update(dt, p.head, p.yaw, { hp: p.hp, wave: this.phase === 'cleared' ? 'Cleared' : `Wave ${this.wave + 1} of 3`, foes: this.phase === 'fight' ? this.foesLeft : 0, mode: p.mode === 'bow' ? 'Bow' : this.save.shield ? 'Sword and shield' : 'Sword', canSwitch: this.save.bow, show: this.level >= 0 && !this.paused, flat, pitch: Math.asin(clamp(_a.y, -1, 1)), btn: '' });
+  }
+}

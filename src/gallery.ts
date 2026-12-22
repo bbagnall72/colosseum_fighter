@@ -1,0 +1,32 @@
+import { ACESFilmicToneMapping, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGLRenderer } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { makeArena, makeHub } from './arenas/build';
+import { THEMES } from './arenas/themes';
+import { bruteDef, healerDef, raiderDef, skyDef, toiletDef } from './models/creatures';
+import { Bow, makeGlove, makeShield, makeSword } from './models/weapons';
+
+/* Development page: shows one model for a design review. gallery.html?m=toilet&a=0.6&d=3&open=1 */
+const q = new URLSearchParams(location.search), num = (k: string, d: number) => Number(q.get(k) ?? d);
+const r = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio); r.toneMapping = ACESFilmicToneMapping; r.shadowMap.enabled = true; document.body.append(r.domElement);
+const s = new Scene(); s.background = new Color('#5b4a3c'); s.environment = new PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.5;
+const sun = new DirectionalLight('#fff0d0', 2.6); sun.position.set(2, 4, -3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); s.add(sun, new HemisphereLight('#cfe0ff', '#8a6a48', 0.6));
+const floor = new Mesh(new PlaneGeometry(20, 20), new MeshStandardMaterial({ color: '#a98c66' })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+if (q.has('arena')) {
+  const id = q.get('arena')!, A = id === 'hub' ? makeHub() : makeArena(THEMES.findIndex((t) => t.id === id)); s.clear(); s.background = null; A.addTo(s); s.environment = A.makeEnv(r); s.environmentIntensity = A.T.env; r.shadowMap.enabled = true;
+  if (q.has('open')) for (const d of A.doors) d.target = 1; for (let i = 0; i < 30; i++) A.update(0.1);
+  const c = new PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 500); c.position.set(num('x', 0), num('y', 1.65), num('z', A.R - 3)); c.rotation.order = 'YXZ'; c.rotation.y = num('a', 0); c.rotation.x = num('t', 0.12); r.render(s, c); console.log(id, 'draws', r.info.render.calls, 'tris', r.info.render.triangles); (window as any).ready = true; await new Promise(() => {});
+}
+const m = q.get('m') ?? 'club'; let o: Object3D, h = 0.9;
+if (m === 'sword') { o = makeSword(); o.position.y = 1; } else if (m === 'shield') { o = makeShield(); o.position.y = 1; } else if (m === 'glove') { o = makeGlove(1); o.position.y = 1; }
+else if (m === 'bow') { const b = new Bow(); b.pull(num('pull', 0)); o = b.root; o.position.y = 1; }
+else {
+  const def = m === 'brute' ? bruteDef() : m === 'healer' ? healerDef() : m === 'sky' ? skyDef() : m === 'toilet' ? toiletDef() : m === 'king' ? toiletDef(true) : raiderDef(m as 'club'), i = def.instance(), b = i.b; o = i.root;
+  if (m === 'sky') { o.position.y = 1.1; h = 1.3; }
+  if (b.armR) { b.armR.rotation.set(0.5, 0, 0.15); b.foreR.rotation.x = 1.0; b.armL.rotation.set(0.3, 0, -0.2); b.foreL.rotation.x = 0.7; }
+  if (m === 'healer') { b.armL.rotation.set(0.5, 0, -0.5); b.foreL.rotation.x = 0.8; b.weapon.rotation.x = -1.5; }
+  if (m === 'toilet' || m === 'king') { const op = num('open', 0); b.lid.rotation.x = op * 1.75; b.neck.position.y = 0.2 + op * 0.42; b.head.scale.setScalar(0.4 + 0.6 * op); if (!op) b.neck.scale.setScalar(0.4); h = 0.7; }
+  i.mesh.castShadow = true; console.log(m, 'triangles', i.mesh.geometry.attributes.position.count / 3);
+}
+if (['sword', 'shield', 'glove', 'bow'].includes(m)) h = 1;
+s.add(o); const c = new PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 50), a = num('a', 0.5), d = num('d', 3.6);
+c.position.set(Math.sin(a) * d, h + num('y', 0.35), -Math.cos(a) * d); c.lookAt(0, h, 0); r.render(s, c); (window as any).ready = true;
