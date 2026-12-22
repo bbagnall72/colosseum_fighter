@@ -34,7 +34,7 @@ export class Rack {
   }
   /** Shows what has been won and what is in use. */
   refresh(save: Save) {
-    for (const it of this.items) { it.open = save.won.includes(it.set) && (it.kind === 'sword' || save[it.kind]); it.plate.visible = it.open && save.gear[it.kind] === it.set; for (const [m, k] of it.skins) m.material = it.open ? k : dark; }
+    for (const it of this.items) { it.open = save.won.includes(it.set) && (it.kind !== 'shield' || save.shield); it.plate.visible = it.open && save.gear[it.kind] === it.set; for (const [m, k] of it.skins) m.material = it.open ? k : dark; }
     SETS.forEach((s, i) => { const m = this.signs[i].material as MeshBasicMaterial, won = save.won.includes(s.id); m.map?.dispose(); m.map = textTexture([{ t: s.name, size: 60, color: won ? '#ffd878' : '#a8937a' }, { t: won ? 'Yours' : `Beat arena ${s.from + 1} to win`, size: 46, color: '#fff6e0', bold: false }], 640, 160); m.needsUpdate = true; });
   }
   /** Points at the weapons; returns the one that was chosen, and whether the pointer is on the rack. */

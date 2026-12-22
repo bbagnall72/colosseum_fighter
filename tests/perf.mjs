@@ -4,7 +4,7 @@ import { open } from './lib.mjs'; import fs from 'fs';
 const T = await open(+(process.argv[2] ?? 5251)), p = await T.page('test', 640, 640); await p.addScriptTag({ content: fs.readFileSync('tests/bot.js', 'utf8') });
 for (const a of [0, 1, 2, 3, 4]) {
   const r = await p.evaluate((a) => {
-    const g = game, R = g.renderer; document.getElementById('start').style.display = 'none'; g.save.shield = g.save.bow = true; g.loadArena(a, 2); g.input.bot = makeBot(g, { pick: a }); const cost = [], calls = [], tris = [], seen = new Set(), compiles = []; let progs = 0, heap0 = performance.memory.usedJSHeapSize, churn = 0, foes = 0;
+    const g = game, R = g.renderer; document.getElementById('start').style.display = 'none'; g.save.shield = true; g.loadArena(a, 2); g.hasBow = true; g.input.bot = makeBot(g, { pick: a }); const cost = [], calls = [], tris = [], seen = new Set(), compiles = []; let progs = 0, heap0 = performance.memory.usedJSHeapSize, churn = 0, foes = 0;
     for (let i = 0; i < 60 * 75 && (g.phase !== 'cleared' && g.phase !== 'dead'); i++) {
       const t = performance.now(); g.update(1 / 72); cost.push(performance.now() - t); const h = performance.memory.usedJSHeapSize; if (h > heap0) churn += h - heap0; heap0 = h; foes = Math.max(foes, g.enemies.length);
       if (i % 90 === 0) { g.cam.position.copy(g.input.headPos); g.cam.quaternion.copy(g.input.headQuat); R.render(g.scene, g.cam); calls.push(R.info.render.calls); tris.push(R.info.render.triangles); const n = R.info.programs.length; if (n !== progs) { compiles.push([+(i / 72).toFixed(1), n, g.enemies.map((e) => e.kind).join('+')]); progs = n; } }

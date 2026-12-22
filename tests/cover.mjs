@@ -2,7 +2,7 @@
 import { open } from './lib.mjs'; import fs from 'fs';
 const T = await open(+(process.argv[2] ?? 5251)), p = await T.page('test', 200, 120); await p.addScriptTag({ content: fs.readFileSync('tests/bot.js', 'utf8') }); let bad = 0; const say = (ok, n, x) => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', n, x ?? ''); };
 await p.evaluate(() => { window.V = game.player.head.constructor; window.still = (I) => { I.left.clear(); I.right.clear(); I.headPos.set(0, 1.6, 0); I.left.pos.set(-1, -3, 0); I.right.pos.set(1, -3, 0); };
-  window.fresh = (lv, look = 0) => { const g = game; g.save.shield = g.save.bow = true; g.save.visits = [0, 0, 0, 0, 0]; g.save.visits[lv] = look; g.level = -1; g.loadArena(lv); g.fade = g.fadeTo = 0; g.input.bot = still; g.update(1 / 60); g.phase = 'fight'; g.queue = ['club']; g.spawnT = 1e9; }; });
+  window.fresh = (lv, look = 0) => { const g = game; g.save.shield = true; g.save.visits = [0, 0, 0, 0, 0]; g.save.visits[lv] = look; g.level = -1; g.loadArena(lv); g.hasBow = true; g.fade = g.fadeTo = 0; g.input.bot = still; g.update(1 / 60); g.phase = 'fight'; g.queue = ['club']; g.spawnT = 1e9; }; });
 for (const lv of (process.argv[3] ?? '1,2,3,4').split(',').map(Number)) for (const look of [0, 1, 2]) {
   const r = await p.evaluate(([lv, look]) => {
     fresh(lv, look); const g = game, A = g.arena, out = { name: A.T.name, covers: A.covers.length, stands: A.covers.filter((c) => c.stand).length, tries: 0, fails: [], times: [], inside: 0 };

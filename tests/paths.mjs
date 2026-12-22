@@ -4,7 +4,7 @@ import { open } from './lib.mjs'; const only = process.argv[3]?.split(',').map(N
 const T = await open(+(process.argv[2] ?? 5241)), p = await T.page('test', 200, 120); let bad = 0;
 if (!process.env.WAVES) for (const lv of only) for (const look of [0, 1, 2]) {
   const r = await p.evaluate(([lv, look]) => {
-    const g = game, V = g.player.head.constructor; g.save.shield = g.save.bow = true; g.save.visits = [0, 0, 0, 0, 0].map((_, i) => (i === lv ? look : 0)); g.level = -1; g.loadArena(lv); g.fade = g.fadeTo = 0; g.input.bot = () => {}; g.update(1 / 60); g.phase = 'fight'; g.queue = []; g.hurt = () => {}; g.melee = () => {};
+    const g = game, V = g.player.head.constructor; g.save.shield = true; g.save.visits = [0, 0, 0, 0, 0].map((_, i) => (i === lv ? look : 0)); g.level = -1; g.loadArena(lv); g.hasBow = true; g.fade = g.fadeTo = 0; g.input.bot = () => {}; g.update(1 / 60); g.phase = 'fight'; g.queue = []; g.hurt = () => {}; g.melee = () => {};
     const A = g.arena, out = { name: A.T.name, obstacles: A.obstacles.length, runs: 0, stuck: [], slow: 0, ms: 0, n: 0, max: 0 }, dir = new V(0, 0, 1);
     const kinds = [['axe'], ['brute'], ['axe', 'legL'], ['brute', 'legR'], ['axe', 'legL', 'legR'], ['toilet'], ['healer'], ['king']];
     for (const [k, ...cut] of kinds) A.obstacles.forEach((o, oi) => { for (let s = 0; s < 4; s++) {

@@ -1,15 +1,15 @@
 import type { EnemyType } from '../enemies/creatures';
 
-export interface Wave { foes: EnemyType[]; max: number; reward?: 'shield' | 'bow'; hint?: string; }
+export interface Wave { foes: EnemyType[]; max: number; reward?: 'shield'; hint?: string; /** Picture of the controller to show with the hint. */ pic?: 'switch' | 'bow'; }
 /** Five arenas, three waves each. `max` limits how many are alive at once; the rest follow through the gates. */
 export const WAVES: Wave[][] = [
   [
     { foes: ['club', 'club', 'sword'], max: 2, hint: 'Swing hard to hit.\nHold your sword across to parry.' },
     { foes: ['club', 'sword', 'club', 'axe'], max: 3, reward: 'shield' },
-    { foes: ['sword', 'toilet', 'club', 'brute'], max: 3, reward: 'bow', hint: 'Porcelain is armour!\nHit the head when it pops out.' },
+    { foes: ['sword', 'toilet', 'club', 'brute'], max: 3, hint: 'Porcelain is armour!\nHit the head when it pops out.' },
   ],
   [
-    { foes: ['sky', 'sky', 'sky'], max: 2, hint: 'Take your bow! Hold the trigger at the string,\npull back, and let go.' },
+    { foes: ['sky', 'sky', 'sky'], max: 2, hint: 'Put your hand on the string, hold the trigger,\npull back, and let go.', pic: 'bow' },
     { foes: ['sky', 'sky', 'club', 'sky'], max: 4, hint: 'Your shield stops darts.' },
     { foes: ['sky', 'gentleman', 'sky', 'sky', 'sword', 'sky', 'sky'], max: 5, hint: 'A gentleman has come to watch.\nAim for the top hat!' },
   ],

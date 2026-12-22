@@ -17,12 +17,18 @@ import { LOOKS } from '../arenas/looks';
 import { LOOKS_IN_USE } from './looks';
 import { Player } from '../player/player';
 import { gearName, Rack, SETS } from './rack';
+import { Guide, Pic, picture, Target } from './guide';
+import { Pickups } from './pickups';
 import { Shots } from './shots';
-import { Banner, Button, Hud, Panel } from './ui';
+import { Banner, Board, Button, Hud, Panel } from './ui';
 import { WAVES } from './waves';
 
 export type Phase = 'hub' | 'ready' | 'fight' | 'rest' | 'reward' | 'cleared' | 'dead';
-const DIFFS = [{ dmg: 0.55, slow: 1.35, hp: 0.8, heal: 0.6, tokens: 1 }, { dmg: 1, slow: 1, hp: 1, heal: 1, tokens: 1 }, { dmg: 1.4, slow: 0.8, hp: 1.25, heal: 1.4, tokens: 2 }];
+/**
+ * Easy, normal and hard. `hearts` is the chance that a fallen enemy leaves one and `heart` what it gives back; `rest` is
+ * the health given between waves, and `regen` how far health comes back by itself after a while without a hit.
+ */
+const DIFFS = [{ dmg: 0.7, slow: 1.35, hp: 0.8, heal: 0.6, tokens: 1, hearts: 0.45, heart: 40, rest: 40, regen: 60 }, { dmg: 1.6, slow: 0.9, hp: 1, heal: 1, tokens: 2, hearts: 0.3, heart: 30, rest: 20, regen: 25 }, { dmg: 2.2, slow: 0.8, hp: 1.25, heal: 1.4, tokens: 2, hearts: 0.25, heart: 25, rest: 10, regen: 0 }];
 /** The shield, the bow, or the letter of a weapon set. */
 type Prize = 'shield' | 'bow' | 'b' | 'c' | 'd';
 const _a = v3(), _b = v3(), _c = v3();
@@ -30,13 +36,14 @@ const _a = v3(), _b = v3(), _c = v3();
 export class Game {
   scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); looks = LOOKS_IN_USE; player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
   phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: { texture: Texture; dispose(): void } | null = null;
-  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private rack = new Rack(); private prize: { root: Group; item: Object3D; kind: Prize; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0, severed: 0, wards: 0, fans: 0 };
+  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private rack = new Rack(); private prize: { root: Group; item: Object3D; kind: Prize; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0, severed: 0, wards: 0, fans: 0, hearts: 0, charges: 0, dazed: 0 };
+  guide = new Guide(); target = new Target(); hearts: Pickups;
   /** Set when a session ends, so the page can show the start screen again. */
   onQuit: () => void = () => {};
   constructor(public renderer: WebGLRenderer) {
-    this.veil = new Veil(this.cam); this.scene.add(this.fx.root); this.player = new Player(this, this.cam, prop([arrowGeometry()].map((g) => g), charMaterial())); this.player.equip(this.save.gear); this.shots = new Shots(this, this.scene);
+    this.veil = new Veil(this.cam); this.scene.add(this.fx.root); this.player = new Player(this, this.cam, prop([arrowGeometry()].map((g) => g), charMaterial())); this.player.equip(this.save.gear); this.shots = new Shots(this, this.scene); this.hearts = new Pickups(this);
     this.menu = new Panel(() => ({ title: 'Paused', buttons: [{ label: 'Keep fighting', wide: true, act: () => this.pause(false) }, ...(this.level >= 0 ? [{ label: 'Restart this arena', act: () => { this.pause(false); this.go(() => this.loadArena(this.level)); } }, { label: 'Back to the hall', act: () => { this.pause(false); this.go(() => this.loadHub()); } }, ...(this.save.won.length > 1 ? [{ label: 'Weapons: ' + gearName(this.save.gear), wide: true, act: () => { const w = this.save.won; this.wear(w[(w.indexOf(this.save.gear.sword) + 1) % w.length]); } }] : [])] : []), ...this.settings()] }));
-    this.board = new Panel(() => ({ title: 'Settings', buttons: this.settings(true) })); this.menu.root.visible = false; this.rack.root.position.set(0, 0, 6.35); this.scene.add(this.rack.root, this.menu.root, this.menu.dot, this.menu.ray, this.board.root, this.board.dot, this.board.ray, this.hud.b.mesh, this.banner.b.mesh);
+    this.board = new Panel(() => ({ title: 'Settings', buttons: this.settings(true) })); this.menu.root.visible = false; this.rack.root.position.set(0, 0, 6.35); this.target.root.position.set(-2.0, 0, -6.3); this.target.root.rotation.y = Math.atan2(2.0, 9.7); this.scene.add(this.guide.root, this.target.root, this.rack.root, this.menu.root, this.menu.dot, this.menu.ray, this.board.root, this.board.dot, this.board.ray, this.hud.b.mesh, this.banner.b.mesh);
     this.audio.musicVol = this.save.settings.music; this.loadHub(true);
   }
   get diff() { return DIFFS[this.save.settings.difficulty]; }
@@ -56,19 +63,22 @@ export class Game {
   /** The last arena is freed a few frames late: shaders it shares with the new one then stay compiled, which avoids a long freeze. */
   private old: { dispose(): void }[] = []; private oldFor = 0;
   private swap(a: Arena) {
-    for (const e of this.enemies) e.remove(); this.enemies.length = 0; this.tokens.clear(); this.shots?.clear(); this.queue.length = 0; if (this.prize) { this.prize.root.removeFromParent(); this.prize = null; }
+    for (const e of this.enemies) e.remove(); this.enemies.length = 0; this.tokens.clear(); this.shots?.clear(); this.hearts?.clear(); this.queue.length = 0; if (this.prize) { this.prize.root.removeFromParent(); this.prize = null; }
     for (const o of this.old) o.dispose(); this.old = []; if (this.arena) { this.arena.root.removeFromParent(); this.old.push(this.arena); } if (this.env) this.old.push(this.env); this.oldFor = 4; this.arena = a; a.addTo(this.scene); this.env = a.makeEnv(this.renderer); this.scene.environment = this.env.texture; this.scene.environmentIntensity = a.T.env; this.audio.music(a.T.tune); this.fx.ambient = a.T.id === 'mushroom' ? '#8dffb8' : a.T.id === 'night' ? '#ff8a3a' : a.T.id === 'hub' ? '#ffc070' : a.T.id === 'bamboo' ? '#fff0c0' : null;
     this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true; this.banner.b.mesh.visible = false;
   }
   loadHub(first = false) {
-    this.swap(makeHub()); this.level = -1; this.set('hub'); this.player.hp = 100; this.player.place(0, 3.4, 0); this.audio.intensity = 0; this.audio.crowd(0.03);
-    const d = new Dummy(this); d.place(v3(-4.4, 0, 2.6), -Math.PI / 2); this.enemies.push(d); const b = this.board.root; b.visible = true; b.position.set(4.9, 1.45, 2.2); b.rotation.y = -Math.PI / 2 - 0.1; this.board.redraw(); this.rack.root.visible = true; this.rack.refresh(this.save); for (const x of [-1.6, -0.55, 0.55, 1.6]) this.arena.obstacles.push({ x, z: 6.65, r: 0.55 }); if (!first) store(this.save);
-    this.greet = this.save.beaten ? 'You are the champion!' : 'Walk into a doorway to choose an arena'; if (this.save.won.length > 1) this.greet += '\nYour weapons are on the wall behind you'; this.greeted = false;
+    this.swap(makeHub()); this.level = -1; this.hasBow = true; this.player.mode = 'melee'; this.set('hub'); this.player.hp = 100; this.player.place(0, 3.4, 0); this.audio.intensity = 0; this.audio.crowd(0.03);
+    const d = new Dummy(this); d.place(v3(-3.5, 0, 4.5), -Math.PI / 2); this.enemies.push(d); const b = this.board.root; b.visible = true; b.position.set(3.9, 1.45, 5.3); b.rotation.y = Math.atan2(-3.9, -2.6); this.board.redraw(); this.rack.root.visible = true; this.rack.refresh(this.save); for (const x of [-1.6, -0.55, 0.55, 1.6]) this.arena.obstacles.push({ x, z: 6.65, r: 0.55 }); this.arena.obstacles.push({ x: this.target.root.position.x - 0.07, z: this.target.root.position.z - 0.34, r: 0.5 }); /* behind the face, so arrows reach the straw first */ this.guide.root.visible = this.target.root.visible = true; if (!first) store(this.save);
+    this.greet = this.save.beaten ? 'You are the champion!' : 'Walk into a doorway to choose an arena.\nSee all the controls on your right.'; if (this.save.won.length > 1) this.greet = 'Walk into a doorway to choose an arena.\nYour weapons are on the wall behind you.'; this.greeted = false;
   }
   private greet = ''; private greeted = false;
+  /** The bow is picked up at the start of the second arena. The hall lends a practice one, and the first arena has none. */
+  hasBow = true;
   loadArena(i: number, wave = 0) {
-    const ls = this.looks.arenas[i], id = THEMES[i].id; if (this.level !== i) this.save.visits[i]++; /* trying again keeps the same look */ const look = ls[(this.save.visits[i] - 1) % ls.length]; this.swap(makeArena(i, look === 'a' ? undefined : LOOKS[id][look.charCodeAt(0) - 98])); this.board.root.visible = this.rack.root.visible = false; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
-    if (i > 0 && !this.save.shield) this.save.shield = true; if (i > 0 && !this.save.bow) this.save.bow = true; if (i === 0 && wave === 0 && !this.save.bow) this.player.mode = 'melee';
+    this.hasBow = i > 1 || (i === 1 && (wave > 0 || (this.level === 1 && this.hasBow))); if (!this.hasBow) this.player.mode = 'melee';
+    const ls = this.looks.arenas[i], id = THEMES[i].id; if (this.level !== i) this.save.visits[i]++; /* trying again keeps the same look */ const look = ls[(this.save.visits[i] - 1) % ls.length]; this.swap(makeArena(i, look === 'a' ? undefined : LOOKS[id][look.charCodeAt(0) - 98])); this.board.root.visible = this.rack.root.visible = this.guide.root.visible = this.target.root.visible = false; this.told = { bow: 0, sword: 0 }; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
+    if (i > 0 && !this.save.shield) this.save.shield = true; 
     this.save.best = Math.max(this.save.best, i); store(this.save); this.audio.crowd(0.18); this.set('ready');
   }
   private set(p: Phase) { this.phase = p; this.pt = 0; }
@@ -108,13 +118,18 @@ export class Game {
     if (!this.save.settings.aim) return dir; let best = 0.085, to: Vector3 | null = null; for (const e of this.enemies) { if (!e.alive || ((e instanceof Toilet || e instanceof SkyBeast) && !e.exposed)) continue; const v = e instanceof Toilet ? e.vols[0] : e.vols[0]; _a.addVectors(v.wa, v.wb).multiplyScalar(0.5); const d = _a.distanceTo(from); _a.addScaledVector(e.vel, d / 30); _a.y += (0.5 * 4.5 * d * d) / 900; _a.sub(from).normalize(); const a = Math.acos(clamp(_a.dot(dir), -1, 1)); if (a < best) { best = a; to = _a.clone(); } }
     return to ? dir.lerp(to, 0.75).normalize() : dir;
   }
+  /** Does this step of an arrow hit the practice target? Puts the place in `out`. */
+  practise(p: Vector3, q: Vector3, out: Vector3): boolean {
+    const r = this.target.root; if (!r.visible) return false; _a.copy(p); _b.copy(q); r.updateMatrixWorld(true); r.worldToLocal(_a); r.worldToLocal(_b); const z = 0.12; if (_a.z < z || _b.z > z) return false; _c.lerpVectors(_a, _b, (_a.z - z) / (_a.z - _b.z)); const n = this.target.hit(Math.hypot(_c.x, _c.y - Target.Y)); if (!n) return false;
+    out.copy(_c); r.localToWorld(out); this.audio.play('thunk', out, 1.3); this.fx.burst(out, n === 10 ? '#ffd84a' : '#e8c070', n === 10 ? 40 : 10, n === 10 ? 3.4 : 1.8, 0.06, 0.8, 5); if (n === 10) { this.audio.cheer(0.7, true); this.audio.play('pickup', out, 0.8); } return true;
+  }
   /** An arrow went into the crowd. The rest of them think it is part of the show. */
   onFan() { this.stats.fans++; this.arena.cheer = 1; this.audio.cheer(0.6); }
-  onKill(e: Enemy) { this.release(e); if (!e.counts) return; this.stats.kills++; this.arena.cheer = 1; this.audio.cheer(0.5); }
+  onKill(e: Enemy) { this.release(e); if (!e.counts) return; this.stats.kills++; this.hearts.fallen(e.pos, e.kind === 'king' || e.kind === 'brute'); this.arena.cheer = 1; this.audio.cheer(0.5); }
   onSever(e: Enemy, part: string) { this.stats.severed++; if (e.counts) { this.arena.cheer = 1; this.audio.cheer(part === 'head' ? 0.8 : 0.55); } }
 
   /* ---- Waves ---- */
-  private startWave() { const w = WAVES[this.level][this.wave]; this.queue = [...w.foes]; this.spawnT = 1.2; this.set('fight'); for (const g of this.arena.gates()) g.target = 1; this.audio.play('horn', null, 0.8); this.audio.play('door', this.arena.gates()[0].pos, 0.6, 1.5); this.banner.show(`Wave ${this.wave + 1}`, w.hint ?? '', this.player.head, this.player.yaw, w.hint ? 5 : 2.6); this.audio.intensity = 1; }
+  private startWave() { const w = WAVES[this.level][this.wave]; this.queue = [...w.foes]; this.spawnT = 1.2; this.set('fight'); for (const g of this.arena.gates()) g.target = 1; this.audio.play('horn', null, 0.8); this.audio.play('door', this.arena.gates()[0].pos, 0.6, 1.5); this.banner.show(`Wave ${this.wave + 1}`, w.hint ?? '', this.player.head, this.player.yaw, w.pic ? 7 : w.hint ? 5 : 2.6, w.pic && this.pic(w.pic)); this.audio.intensity = 1; }
   private spawn(t: EnemyType) { const e = spawnEnemy(this, t); if (e.flying) { const a = this.frontAngle(range(-0.8, 0.8)); const r = this.arena.R + 12; e.place(v3(Math.sin(a) * r, 5, Math.cos(a) * r), a); } else { const gs = this.arena.gates(), g = gs[this.gateI++ % gs.length]; e.place(v3(g.dir.x * (this.arena.R + 2.4), 0, g.dir.z * (this.arena.R + 2.4)), Math.atan2(g.dir.x, g.dir.z)); } this.enemies.push(e); if (t === 'king') { this.audio.play('horn', e.pos, 1.2, 0.7); } return e; }
   get foesLeft() { return this.queue.length + this.enemies.filter((e) => e.alive && e.counts).length; }
   /** Puts a whole weapon set in the player's hands. */
@@ -125,8 +140,17 @@ export class Game {
     this.banner.show(kind === 'shield' ? 'A shield!' : kind === 'bow' ? 'A bow!' : SETS.find((s) => s.id === kind)!.name + ' weapons!', 'Reach out and take it', p.head, p.yaw, 6);
   }
   private setPrize(set: string) { const g = new Group(), W = WEAPON_SETS[set], s = W.sword(), h = W.shield(); s.rotation.x = Math.PI / 2; s.position.set(0, -0.3, 0.09); h.position.z = -0.02; g.add(h, s); return g; }
-  private takePrize() { const z = this.prize!, set = z.kind !== 'shield' && z.kind !== 'bow' ? SETS.find((s) => s.id === z.kind)! : null; if (z.kind === 'shield' || z.kind === 'bow') this.save[z.kind] = true; else { this.save.won += z.kind; this.wear(z.kind); } store(this.save); this.audio.play('pickup', null, 1); this.fx.burst(z.root.position.clone().setY(1.4), '#ffe27a', 40, 3, 0.08, 0.9, 2); for (const h of [this.player.hands.main, this.player.hands.off]) h.pulse(0.8, 200); z.root.removeFromParent(); this.prize = null; const btn = this.input.mode === 'desktop' ? 'Press Q' : 'Press A or X';
-    if (set) this.banner.show(set.name + ' weapons', 'Sword, shield and bow are yours.\nSwap weapons in the hall or the menu', this.player.head, this.player.yaw, 4.5); else this.banner.show(z.kind === 'shield' ? 'Shield ready' : 'Bow ready', z.kind === 'shield' ? 'Hold it toward an attacker to block' : `${btn} to switch between sword and bow`, this.player.head, this.player.yaw, 4.5); this.afterReward(); }
+  private takePrize() { const z = this.prize!, set = z.kind !== 'shield' && z.kind !== 'bow' ? SETS.find((s) => s.id === z.kind)! : null; if (z.kind === 'shield') this.save.shield = true; else if (z.kind === 'bow') { this.hasBow = true; if (this.player.mode === 'melee') this.player.toggle(); } else { this.save.won += z.kind; this.wear(z.kind); } store(this.save); this.audio.play('pickup', null, 1); this.fx.burst(z.root.position.clone().setY(1.4), '#ffe27a', 40, 3, 0.08, 0.9, 2); for (const h of [this.player.hands.main, this.player.hands.off]) h.pulse(0.8, 200); z.root.removeFromParent(); this.prize = null; const btn = this.input.mode === 'desktop' ? 'Press Q' : 'Press A or X';
+    if (set) this.banner.show(set.name + ' weapons', 'Sword, shield and bow are yours.\nSwap weapons in the hall or the menu', this.player.head, this.player.yaw, 4.5); else this.banner.show(z.kind === 'shield' ? 'Shield ready' : 'The bow is yours!', z.kind === 'shield' ? 'Hold it toward an attacker to block' : `${btn} to switch\nbetween your sword and your bow`, this.player.head, this.player.yaw, z.kind === 'bow' ? 6 : 4.5, z.kind === 'bow' ? this.pic('switch') : undefined); if (z.kind === 'bow') { this.set('rest'); this.pt = -1.2; } else this.afterReward(); }
+  /** The controller picture for a pop-up. With mouse and keyboard there is none; the text names the key. */
+  private pic(p: Pic) { return this.input.mode === 'desktop' ? undefined : (b: Board) => picture(b, p, this.save.settings.left); }
+  /** Reminds the player, once per arena, how to change weapons when the other one is needed. */
+  private told = { bow: 0, sword: 0 };
+  private remind(dt: number) {
+    if (!this.hasBow || this.banner.b.mesh.visible) return; const p = this.player, T = this.told, foes = this.enemies.filter((e) => e.alive && !e.entering && e.counts); const key = this.input.mode === 'desktop' ? 'Press Q' : 'Press A or X';
+    if (p.mode === 'melee' && foes.length && foes.every((e) => e.flying)) { if (T.bow >= 0 && (T.bow += dt) > 4) { T.bow = -1; this.banner.show('Use your bow!', `${key} to switch`, p.head, p.yaw, 5, this.pic('switch')); } }
+    else if (p.mode === 'bow' && foes.some((e) => !e.flying && e.kind !== 'toilet' && Math.hypot(e.pos.x - p.head.x, e.pos.z - p.head.z) < 2.2)) { if (T.sword >= 0 && (T.sword += dt) > 3) { T.sword = -1; this.banner.show('Use your sword!', `${key} to switch`, p.head, p.yaw, 4, this.pic('switch')); } }
+  }
   private afterReward() { if (this.wave >= 2) this.clear(4.5); else { this.wave++; this.set('rest'); } }
   /** `wait` keeps the message about a new weapon up before the next one. */
   private clearAt = 0;
@@ -139,12 +163,12 @@ export class Game {
   private flow(dt: number) {
     this.pt += dt; const p = this.player;
     switch (this.phase) {
-      case 'hub': if (!this.greeted && this.fade < 0.1) { this.greeted = true; this.banner.show('Colosseum Fighter', this.greet + (this.input.mode === 'desktop' || this.save.won.length > 1 ? '' : '\nLeft stick walks, right stick turns'), p.head, p.yaw, 7); } break;
-      case 'ready': if (this.pt > 0.8 && this.pt - dt <= 0.8) this.banner.show(this.arena.T.name, this.arena.T.blurb, p.head, p.yaw, 2.6); if (this.pt > 3.8) this.startWave(); break;
-      case 'fight': {
+      case 'hub': if (!this.greeted && this.fade < 0.1) { this.greeted = true; this.banner.show('Colosseum Fighter', this.greet, p.head, p.yaw, 9, this.pic('sticks')); } this.guide.draw(this.input.mode === 'desktop', this.save.settings.left); this.target.update(dt, this.time); break;
+      case 'ready': if (this.pt > 0.8 && this.pt - dt <= 0.8) this.banner.show(this.arena.T.name, this.arena.T.blurb, p.head, p.yaw, 2.6); if (this.pt > 3.8) { if (this.hasBow || this.level === 0) this.startWave(); else this.offer('bow'); } break;
+      case 'fight': { this.remind(dt);
         const w = WAVES[this.level][this.wave], alive = this.enemies.filter((e) => e.alive && e.counts).length; this.spawnT -= dt; if (this.queue.length && alive < w.max && this.spawnT <= 0) { this.spawn(this.queue.shift()!); this.spawnT = alive < 1 ? 0.9 : range(1.4, 2.6); }
         if (!this.queue.length && !this.enemies.some((e) => e.entering && e.alive)) for (const g of this.arena.gates()) g.target = 0;
-        if (this.foesLeft === 0) { p.hp = Math.min(100, p.hp + 40); this.arena.cheer = 1; this.audio.cheer(0.9, true); this.audio.intensity = 0.2; for (const g of this.arena.gates()) g.target = 0; const r = w.reward; if (r && !this.save[r]) this.offer(r); else if (this.wave >= 2) { const s = SETS.find((x) => x.from === this.level); if (s && !this.save.won.includes(s.id)) this.offer(s.id as Prize); else this.clear(); } else { this.wave++; this.set('rest'); this.banner.show('Wave cleared!', this.wave === 2 ? 'One more wave' : 'Catch your breath', p.head, p.yaw, 2.6); } } break; }
+        if (this.foesLeft === 0) { p.hp = Math.min(100, p.hp + this.diff.rest); this.arena.cheer = 1; this.audio.cheer(0.9, true); this.audio.intensity = 0.2; for (const g of this.arena.gates()) g.target = 0; const r = w.reward; if (r && !this.save[r]) this.offer(r); else if (this.wave >= 2) { const s = SETS.find((x) => x.from === this.level); if (s && !this.save.won.includes(s.id)) this.offer(s.id as Prize); else this.clear(); } else { this.wave++; this.set('rest'); this.banner.show('Wave cleared!', this.wave === 2 ? 'One more wave' : 'Catch your breath', p.head, p.yaw, 2.6); } } break; }
       case 'rest': if (this.pt > 5) this.startWave(); break;
       case 'reward': { const z = this.prize!; z.y = damp(z.y, 0, 2.2, dt); z.root.position.y = z.y; z.item.rotation.y += dt * 1.4; z.item.position.y = 1.4 + Math.sin(this.time * 2) * 0.04; if (rnd() < dt * 12) this.fx.mote(_a.copy(z.root.position).add(_b.set(range(-0.3, 0.3), 1.1, range(-0.3, 0.3))), _c.set(0, 0.6, 0), '#ffe27a', 0.05, 1.2); if (z.y > -0.35) { _a.copy(z.root.position).setY(1.4 + z.y); if (Math.min(_a.distanceTo(p.main.pos), _a.distanceTo(p.off.pos)) < 0.38 || Math.hypot(p.head.x - _a.x, p.head.z - _a.z) < 0.75) this.takePrize(); } break; }
       case 'dead': if (this.pt > 2.6 && !this.then) this.go(() => this.loadArena(this.level, this.wave)); break;
@@ -162,7 +186,7 @@ export class Game {
     let ui = false; const aim = p.main.aimPos, st = I.mode === 'desktop' ? _c.copy(p.main.aimPos).setY(p.main.aimPos.y - 0.15) : aim; if (this.paused) ui = this.menu.point(aim, p.main.aimDir, p.hands.main.trigDown, st); else if (this.phase === 'hub') { ui = this.board.point(aim, p.main.aimDir, p.hands.main.trigDown, st); if (!ui) { const r = this.rack.point(aim, p.main.aimDir, p.hands.main.trigDown, dt); ui = r.on; if (r.pick) this.choose(r.pick.kind, r.pick.set, r.open); } }
     p.update(dt, live && !ui); if (this.paused) dt = 0;
     if (dt > 0) {
-      this.frontYaw = turnTo(this.frontYaw, p.yaw, dt * 0.9); for (const e of this.enemies) e.update(dt); this.separate(); for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].gone) this.enemies.splice(i, 1); this.shots.update(dt); this.arena.fans?.update(dt, this); if (!this.then) this.flow(dt);
+      this.frontYaw = turnTo(this.frontYaw, p.yaw, dt * 0.9); for (const e of this.enemies) e.update(dt); this.separate(); for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].gone) this.enemies.splice(i, 1); this.shots.update(dt); this.arena.fans?.update(dt, this); this.hearts.update(dt); if (!this.then) this.flow(dt);
     }
     this.arena.update(dt); this.banner.update(dt); this.overlays(dt); this.fx.end(dt, p.head); this.audio.crowd(this.level < 0 ? 0.05 : 0.14 + this.arena.cheer * 0.4); this.audio.tickMusic();
     _a.set(0, 0, -1).applyQuaternion(p.headQuat); _b.set(0, 1, 0).applyQuaternion(p.headQuat); this.audio.listener(p.head, _a, _b); this.arena.sky.position.set(p.head.x, 0, p.head.z);
@@ -177,6 +201,6 @@ export class Game {
   private overlays(dt: number) {
     const p = this.player; this.fx.shadow(p.head.x, p.head.z, 0.28);
     for (const e of this.enemies) { if (!e.alive) continue; const h = e.flying ? clamp(1 - e.pos.y / 9, 0.3, 1) : 1; this.fx.shadow(e.pos.x, e.pos.z, e.shadow * h); e.shown -= dt; if (e.shown > 0 || e.kind === 'king' || (e instanceof Toilet && e.hp < e.maxHp)) this.fx.bar(_a.set(e.pos.x, e.pos.y + e.barY, e.pos.z), clamp(e.hp / e.maxHp), p.headQuat, e.kind === 'king' ? 1.4 : e.kind === 'brute' ? 0.8 : 0.5, e.kind === 'king' ? '#ffb020' : '#e2412e'); }
-    _a.set(0, 0, -1).applyQuaternion(p.headQuat); const flat = this.input.mode === 'desktop'; this.hud.update(dt, p.head, p.yaw, { hp: p.hp, wave: this.phase === 'cleared' ? 'Cleared' : `Wave ${this.wave + 1} of 3`, foes: this.phase === 'fight' ? this.foesLeft : 0, mode: p.mode === 'bow' ? 'Bow' : this.save.shield ? 'Sword and shield' : 'Sword', canSwitch: this.save.bow, show: this.level >= 0 && !this.paused, flat, pitch: Math.asin(clamp(_a.y, -1, 1)), btn: '' });
+    _a.set(0, 0, -1).applyQuaternion(p.headQuat); const flat = this.input.mode === 'desktop'; this.hud.update(dt, p.head, p.yaw, { hp: p.hp, wave: this.phase === 'cleared' ? 'Cleared' : `Wave ${this.wave + 1} of 3`, foes: this.phase === 'fight' ? this.foesLeft : 0, mode: p.mode === 'bow' ? 'Bow' : this.save.shield ? 'Sword and shield' : 'Sword', canSwitch: this.hasBow, show: this.level >= 0 && !this.paused, flat, pitch: Math.asin(clamp(_a.y, -1, 1)), btn: '' });
   }
 }

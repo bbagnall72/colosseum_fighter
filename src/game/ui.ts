@@ -3,7 +3,7 @@ import { geo, part, prop } from '../core/kit';
 import { clamp, turnTo, v3 } from '../core/util';
 
 const FONT = 'Georgia, "Times New Roman", serif';
-class Board {
+export class Board {
   mesh: Mesh; g: CanvasRenderingContext2D; tex: CanvasTexture;
   constructor(public w: number, public h: number, sx: number, over = false) { const c = document.createElement('canvas'); c.width = w; c.height = h; this.g = c.getContext('2d')!; this.tex = new CanvasTexture(c); this.tex.colorSpace = SRGBColorSpace; this.tex.minFilter = LinearFilter; this.tex.generateMipmaps = false; this.mesh = new Mesh(new PlaneGeometry(sx, (sx * h) / w), new MeshBasicMaterial({ map: this.tex, transparent: true, fog: false, depthTest: !over, depthWrite: false, toneMapped: false })); this.mesh.renderOrder = over ? 200 : 80; }
   round(x: number, y: number, w: number, h: number, r: number, fill: string, stroke?: string, lw = 4) { const g = this.g; g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } }
@@ -27,9 +27,10 @@ export class Hud {
 
 /** Big announcement in the world, a few metres ahead. */
 export class Banner {
-  b = new Board(1024, 320, 2.7); private t = 0; private dur = 0; text = '';
+  b = new Board(1024, 620, 2.7); private t = 0; private dur = 0; text = '';
   constructor() { this.b.mesh.visible = false; }
-  show(title: string, sub: string, head: Vector3, yaw: number, dur = 3.2) { this.text = title + (sub ? ' | ' + sub : ''); const b = this.b; b.g.clearRect(0, 0, 1024, 320); b.round(12, 12, 1000, 296, 40, 'rgba(26,13,7,.62)', 'rgba(224,176,74,.8)', 5); b.text(title, 512, sub ? 84 : 160, 100, '#ffd878', 'center', true, 980); if (sub) { const L = sub.split('\n'); L.forEach((l, i) => b.text(l, 512, (L.length > 1 ? 190 : 216) + i * 62, 48, '#fff6e0', 'center', true, 990)); } b.push(); this.t = 0; this.dur = dur; b.mesh.visible = true; b.mesh.position.set(head.x - Math.sin(yaw) * 3, head.y + 0.55, head.z - Math.cos(yaw) * 3); b.mesh.rotation.y = yaw; }
+  /** `draw` adds a picture between the title and the text. */
+  show(title: string, sub: string, head: Vector3, yaw: number, dur = 3.2, draw?: (b: Board) => void) { this.text = title + (sub ? ' | ' + sub : ''); const b = this.b; b.g.clearRect(0, 0, 1024, 620); const L = sub ? sub.split('\n') : [], o = draw ? 0 : 150; b.round(12, 12 + o, 1000, draw ? 596 : 296, 40, draw ? 'rgba(26,13,7,.82)' : 'rgba(26,13,7,.62)', 'rgba(224,176,74,.8)', 5); if (draw) { b.text(title, 512, 74, 82, '#ffd878', 'center', true, 960); draw(b); L.forEach((l, i) => b.text(l, 512, (L.length > 1 ? 500 : 530) + i * 62, 52, '#fff6e0', 'center', true, 970)); } else { b.text(title, 512, o + (sub ? 84 : 160), 100, '#ffd878', 'center', true, 980); L.forEach((l, i) => b.text(l, 512, o + (L.length > 1 ? 190 : 216) + i * 62, 48, '#fff6e0', 'center', true, 990)); } b.push(); this.t = 0; this.dur = dur; b.mesh.visible = true; b.mesh.position.set(head.x - Math.sin(yaw) * 3, head.y + (draw ? 0.4 : 0.55), head.z - Math.cos(yaw) * 3); b.mesh.rotation.y = yaw; }
   hide() { this.dur = Math.min(this.dur, this.t + 0.3); }
   update(dt: number) { const m = this.b.mesh; if (!m.visible) return; this.t += dt; const k = clamp(this.t / 0.25) * clamp((this.dur - this.t) / 0.4); (m.material as MeshBasicMaterial).opacity = k; m.scale.setScalar(0.85 + 0.15 * k); if (this.t > this.dur) m.visible = false; }
 }

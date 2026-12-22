@@ -1,7 +1,7 @@
 // Runs the page the way a Quest does: the simulated headset (Meta's IWER) starts a real WebXR session,
 // and the robot moves the simulated headset and controllers. Checks poses, sticks, buttons, triggers and rumble.
 import { open } from './lib.mjs'; import fs from 'fs';
-const T = await open(+(process.argv[4] ?? 5231)), p = await T.page('emulate', 320, 180), lvl = process.argv[2] ?? '0', waves = +(process.argv[3] ?? 1); await p.addScriptTag({ content: fs.readFileSync('tests/bot.js', 'utf8') });
+const T = await open(+(process.argv[4] ?? 5231)), p = await T.page(process.env.HEADSET === '2' ? 'emulate=2' : 'emulate', 320, 180), lvl = process.argv[2] ?? '0', waves = +(process.argv[3] ?? 1); await p.addScriptTag({ content: fs.readFileSync('tests/bot.js', 'utf8') });
 console.log('button:', await p.textContent('#vr')); await p.click('#vr', { timeout: 8000 }); await p.waitForFunction('game.renderer.xr.isPresenting && game.input.mode === "xr"', null, { timeout: 30000 });
 const r = await p.evaluate(async ([lvl, waves]) => {
   const g = game, d = xrDevice, V = g.player.head.constructor, Q = g.player.headQuat.constructor, out = [], ok = (n, c, x = '') => out.push([!!c, n, x]); const I0 = g.input; const wait = (n) => new Promise((res) => { const s = g.time, id = setInterval(() => { if (g.time - s > n) { clearInterval(id); res(); } }, 5); });

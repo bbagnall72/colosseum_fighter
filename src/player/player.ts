@@ -49,7 +49,7 @@ export class Player {
   }
   private turn(a: number) { const r = this.rig; _v.copy(this.head); r.rotation.y += a; r.updateMatrixWorld(true); _w.copy(this.g.input.headPos).applyMatrix4(r.matrixWorld); r.position.x += _v.x - _w.x; r.position.z += _v.z - _w.z; this.toWorld(0); this.fresh = true; }
 
-  toggle() { const g = this.g; if (!g.save.bow) return; this.mode = this.mode === 'melee' ? 'bow' : 'melee'; this.drawing = false; g.audio.play('click', null, 0.8); this.hands.main.pulse(0.4, 40); this.fresh = true; }
+  toggle() { const g = this.g; if (!g.hasBow) return; this.mode = this.mode === 'melee' ? 'bow' : 'melee'; this.drawing = false; g.audio.play('click', null, 0.8); this.hands.main.pulse(0.4, 40); this.fresh = true; }
 
   private swish: ((p: Vector3) => void) | null = null;
   /** Where the swish is heard: at the blade, but wider to the side, because ears judge near sounds in front poorly. */
@@ -62,7 +62,7 @@ export class Player {
 
   update(dt: number, live: boolean) {
     this.time += dt; const g = this.g, { main, off } = this.hands, S = g.save.settings, sideM = S.left ? 'left' : 'right', sideO = S.left ? 'right' : 'left', m = S.left ? -1 : 1;
-    this.hurtFlash = damp(this.hurtFlash, 0, 3.5, dt); if (live && this.hp > 0 && this.time - this.lastHurt > 6 && this.hp < 60) this.hp = Math.min(60, this.hp + 4 * dt);
+    this.hurtFlash = damp(this.hurtFlash, 0, 3.5, dt); if (live && this.hp > 0 && this.time - this.lastHurt > 6 && this.hp < g.diff.regen) this.hp = Math.min(g.diff.regen, this.hp + 4 * dt);
     if (live && (main.aDown || off.aDown)) this.toggle();
     for (const [s, w] of [[sideM, this.main], [sideO, this.off]] as const) { const G = this.gloves[s]; G.position.copy(w.pos); G.quaternion.copy(w.quat); this.forearm(G, s === 'left' ? -1 : 1); G.visible = g.input.mode !== 'desktop' && this.g.input[s].tracked; }
     const melee = this.mode === 'melee'; this.sword.visible = melee; this.shield.visible = this.shieldUp; this.bow.root.visible = !melee;

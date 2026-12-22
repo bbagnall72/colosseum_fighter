@@ -64,6 +64,8 @@ const DEFS: Record<string, [number, () => Gen]> = {
   charge: [0.9, () => { const o = saw(), q = osc(), f = lp(0.15); return (t) => (f(o(160 + 900 * t * t)) * 0.6 + q(320 + 1800 * t * t) * 0.35) * clamp(t * 1.6) * Math.min(1, (0.9 - t) * 20); }],
   laser: [0.55, () => { const o = saw(), q = saw(), f = lp(0.35); return (t) => f(o(880 - 700 * t) + q(887 - 690 * t)) * 0.55 * env(t, 0.004, 0.3); }],
   sizzle: [0.4, () => { const f = lp(0.6); return (t) => f(n()) * (0.5 + 0.5 * Math.random()) * Math.exp(-t / 0.13) * 0.8; }],
+  drop: [0.7, () => { const o = osc(), q = osc(); return (t) => (o(660 + 500 * t) + 0.5 * q(990 + 750 * t)) * env(t, 0.01, 0.2) * 0.6; }],
+  bellow: voice(1.9, (t) => 62 + 46 * Math.sin(Math.min(1, t / 1.5) * Math.PI) + 5 * Math.sin(t * 47) + n() * 9, (t) => [420 + 380 * Math.sin(Math.min(1, t / 1.5) * Math.PI), 1000, 2300], 7.5),
   yelp: [1.0, () => { const s = saw(), q = saw(), f = lp(0.16), h = lp(0.03); return (t) => { const p = 330 + 420 * Math.exp(-(((t - 0.12) / 0.1) ** 2)) - 230 * t + 26 * Math.sin(t * 44), x = f(s(p) + 0.5 * q(p * 2.02)); return (x - h(x)) * 1.5 * Math.min(1, t * 40) * Math.min(1, (1 - t) * 3); }; }],
   boing: [0.6, () => { const o = osc(), q = osc(); return (t) => (o(150 + 90 * t + 70 * Math.sin(t * 62) * Math.exp(-t * 4)) + 0.4 * q(330 + 120 * Math.sin(t * 62) * Math.exp(-t * 4))) * Math.exp(-t / 0.17); }],
   whirl: [1.8, () => { const o = osc(); return (t) => o((300 + 620 * (t / 1.8) ** 1.5) * (1 + 0.06 * Math.sin(t * t * 40))) * 0.5 * Math.min(1, t * 20) * Math.min(1, (1.8 - t) * 6); }],
@@ -114,13 +116,18 @@ export class Audio3D {
       this.master = c.createGain(); this.master.gain.value = 0.8; this.master.connect(comp);
       this.sfx = c.createGain(); this.sfx.connect(this.master); this.mus = c.createGain(); this.mus.connect(this.master); this.volumes();
       for (const k of Object.keys(DEFS)) this.buf.set(k, this.render(DEFS[k]));
-      void this.recording('squeak', squeakUrl);
+      void this.recording('squeak', squeakUrl).then(() => this.level('squeak'));
       for (const [k, u] of [['cheer1', cheer1Url], ['cheer2', cheer2Url], ['cheer3', cheer3Url]]) void this.recording(k, u);
       void this.recording('crowd', crowdUrl).then(() => { this.crowdGain = this.loopRaw('crowd', null, 0.05)?.gain ?? null; });
     } catch (e) { console.warn('No sound available', e); this.ctx = null; }
   }
   readonly recorded = new Set<string>();
   private async recording(name: string, url: string) { try { const b = atob(url.slice(url.indexOf(',') + 1)), d = Uint8Array.from(b, (c) => c.charCodeAt(0)); this.buf.set(name, await this.ctx!.decodeAudioData(d.buffer)); this.recorded.add(name); } catch (e) { console.warn('Recording not used', name, e); } }
+  /** Evens out a recording, so its faint squeaks come out nearly as loud as its strongest one. */
+  private level(name: string) {
+    const b = this.buf.get(name); if (!b || !this.recorded.has(name)) return; const r = b.sampleRate, fall = Math.exp(-1 / (r * 0.09)), ahead = Math.floor(r * 0.012);
+    for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c), x = d.slice(); let e = 0; for (let i = 0; i < d.length; i++) { e = Math.max(Math.abs(x[Math.min(d.length - 1, i + ahead)]), e * fall); d[i] = Math.max(-0.95, Math.min(0.95, x[i] * 0.8 / Math.max(e, 0.05))); } }
+  }
   volumes() { if (!this.ctx) return; this.sfx.gain.value = this.sfxVol; this.mus.gain.value = this.musicVol * 0.5; }
   private render([dur, mk]: [number, () => Gen]) {
     const len = Math.floor(dur * SR), b = this.ctx!.createBuffer(1, len, SR), d = b.getChannelData(0), g = mk(); let peak = 0.001;

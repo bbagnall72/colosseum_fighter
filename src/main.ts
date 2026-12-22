@@ -11,7 +11,7 @@ const q = new URLSearchParams(location.search), TEST = q.has('test');
 
 async function boot() {
   // The simulated headset is for automated tests only: ?emulate
-  if (import.meta.env.DEV && q.has('emulate')) { const { XRDevice, metaQuest3 } = await import('iwer'); const d = new XRDevice(metaQuest3); d.installRuntime({ forceInstall: true }); (window as any).xrDevice = d; if (q.has('quest')) { const m = '../tests/quest.js'; (await import(/* @vite-ignore */ m)).likeQuest(); } }
+  if (import.meta.env.DEV && q.has('emulate')) { const { XRDevice, metaQuest2, metaQuest3 } = await import('iwer'); const d = new XRDevice(q.get('emulate') === '2' ? metaQuest2 : metaQuest3); d.installRuntime({ forceInstall: true }); (window as any).xrDevice = d; if (q.has('quest')) { const m = '../tests/quest.js'; (await import(/* @vite-ignore */ m)).likeQuest(); } }
   await new Promise((r) => setTimeout(r, 30)); // let "Loading…" paint before the heavy work
   const r = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); r.toneMapping = ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap; r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.xr.enabled = true; r.xr.setReferenceSpaceType('local-floor'); r.xr.setFoveation(0.6); document.body.prepend(r.domElement);
   const g = new Game(r); g.input.desk = new Desktop(r.domElement); (window as any).game = g;

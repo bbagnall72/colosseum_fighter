@@ -44,8 +44,8 @@ const NOBODY: Round[] = [], _p = v3();
 abstract class Melee extends Enemy {
   speed = 1.5; reach = 1.35; dmg = 10; windup = 0.75; recover = 1.1; ring = 2.7; heavy = false; private slot = range(-1, 1); private struck = false; protected walk = 0; private stepAt = 0;
   /** Where the last blow landed, and how much of the reaction is left. */
-  private flinch: Part = 'torso'; private flinchT = 0; private limp = 0; private headless = 0; private low = 0;
-  private get legs() { return 2 - (this.lost.has('legL') ? 1 : 0) - (this.lost.has('legR') ? 1 : 0); }
+  private flinch: Part = 'torso'; private flinchT = 0; private limp = 0; protected headless = 0; private low = 0;
+  protected get legs() { return 2 - (this.lost.has('legL') ? 1 : 0) - (this.lost.has('legR') ? 1 : 0); }
   /** The arm it strikes with: the weapon arm, then the other one, then nothing but its forehead. */
   private get fist(): 'R' | 'L' | '' { return !this.lost.has('armR') ? 'R' : !this.lost.has('armL') ? 'L' : ''; }
   private get pace() { return this.speed * [0.34, 0.6, 1][this.legs] * (this.limp > 0 ? 0.4 : 1); }
@@ -110,13 +110,58 @@ export class Raider extends Melee {
   }
 }
 export class Brute extends Melee {
-  kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', nextBrute(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.05; this.reach = 1.75; this.dmg = 24; this.windup = 1.15; this.recover = 1.7; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
+  kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', nextBrute(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.3; this.reach = 1.75; this.dmg = 24; this.windup = 1.05; this.recover = 1.5; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
     this.vol('torso', [0, 0.1, 0], [0, 0.5, 0], 0.4); this.vol('head', [0, 0, -0.08], [0, 0, 0], 0.22); this.vol('hips', [0, -0.12, 0], [0, 0, 0], 0.28); limbVols((...a) => this.vol(...a), 0.43, 0.45, 0.15, 0.16); this.limbs = { head: 0.5, armR: 0.36, armL: 0.32, legR: 0.4, legL: 0.4 }; }
+  /** The charge: rest time before the next one, its direction, how far it has run, whether it has struck, and how much of each pose shows. */
+  private rest = range(0.4, 1.6); private dir = v3(); private ran = 0; private struck2 = false; private fresh = true; private last = v3(); private slowed = 0; private kRoar = 0; private kRun = 0; private kDaze = 0; private gallop = 0; private hoof = 0;
+  private get charging() { return this.state === 'roar' || this.state === 'lower' || this.state === 'charge' || this.state === 'dazed'; }
+  think(dt: number) {
+    const g = this.g, p = g.player.head, dx = p.x - this.pos.x, dz = p.z - this.pos.z, d = Math.hypot(dx, dz), S = this.state; this.rest -= dt;
+    if (this.headless > 0 || this.entering || !this.charging) {
+      if (!this.entering && this.headless <= 0 && S === 'go' && this.rest <= 0 && d > (this.fresh ? 2 : 3.2) && d < 17 && this.legs === 2 && !this.lost.has('head') && this.stagger <= 0 && g.phase === 'fight' && !g.enemies.some((e) => e !== this && e instanceof Brute && e.alive && e.charging) && g.arena.nav.straight(this.pos, _p.set(p.x, 0, p.z), this.radius, NOBODY)) { this.set('roar'); this.fresh = false; g.audio.play('bellow', this.pos, 1.7, range(0.92, 1.08)); g.arena.cheer = 1; }
+      else return super.think(dt);
+    }
+    this.vel.multiplyScalar(Math.exp(-9 * dt)); if (this.legs < 2) { this.set('recover'); return; } const slow = g.diff.slow;
+    if (S === 'roar') { this.face(p, 4, dt); if (this.st > 1.15 * slow) this.set('lower'); } // rears up and bellows
+    else if (S === 'lower') { // horns down, scraping the ground
+      this.face(p, 3.5, dt); this.hoof -= dt; if (this.hoof < 0) { this.hoof = 0.3; g.audio.play('stomp', this.pos, 0.6, 1.5); this.fwd(_a).multiplyScalar(-0.5).add(this.pos); g.fx.puff(_a, g.arena.T.dust, 6, 1.6, 0.35, 0.7); }
+      if (this.st > 0.85 * slow) { this.set('charge'); this.fwd(this.dir); this.ran = 0; this.struck2 = false; this.slowed = 0; this.last.copy(this.pos); g.stats.charges++; }
+    } else if (S === 'charge') {
+      const ahead = this.dir.x * dx + this.dir.z * dz; if (ahead > 2.6 && !this.struck2) { this.face(p, 0.55, dt); this.fwd(this.dir); } // it can only bend its path a little
+      const v = 7.4 / Math.max(0.85, slow), gone = Math.hypot(this.pos.x - this.last.x, this.pos.z - this.last.z); this.ran += gone; if (this.st > 0.25) this.slowed = gone < v * dt * 0.45 ? this.slowed + dt : 0; this.last.copy(this.pos); this.vel.copy(this.dir).multiplyScalar(v * clamp(this.st / 0.3, 0.25, 1));
+      this.hoof -= dt; if (this.hoof < 0) { this.hoof = 0.17; g.audio.play('stomp', this.pos, 0.9, range(1.1, 1.35)); g.fx.puff(this.pos, g.arena.T.dust, 4, 1.2, 0.4, 0.7); }
+      if (!this.struck2 && d < 1.25 && ahead > -0.2) { this.struck2 = true; this.gore(); if (this.state !== 'charge') return; }
+      if (this.slowed > 0.06) this.daze(); else if (this.ran > 15 || (ahead < -2.2 && this.ran > 3)) { this.set('recover'); this.rest = range(4, 6.5) * slow; }
+    } else if (S === 'dazed') { if (this.st > 2.1 * slow) { this.set('go'); this.rest = range(3, 5) * slow; } }
+  }
+  /** The horns reach the player. A raised shield takes most of it and stops the charge. */
+  private gore() {
+    const g = this.g, p = g.player, b = p.blocks(_b.copy(this.pos).setY(p.head.y)); this.rest = range(5, 7.5) * g.diff.slow; if (b === 'shield') { g.audio.play('block', p.shieldPos, 1.5, 0.7); g.fx.burst(p.shieldPos, '#ffe08a', 34, 4.4, 0.07, 0.5, 7); p.hands.off.pulse(1, 300); g.stats.blocks++; g.hurt(7 * g.diff.dmg, this.pos, 'melee'); this.daze(); return; }
+    g.audio.play('stomp', this.pos, 1.5, 0.8); g.hurt(27 * g.diff.dmg, this.pos, 'charge');
+  }
+  /** Ran into something hard: it reels about, wide open. */
+  private daze() { const g = this.g; this.set('dazed'); g.stats.dazed++; this.vel.set(0, 0, 0); this.knock.copy(this.dir).multiplyScalar(-2.4); g.audio.play('stomp', this.pos, 1.6, 0.7); g.audio.play('crack', this.pos, 1.2, 0.7); g.fx.puff(_a.copy(this.dir).multiplyScalar(0.8).add(this.pos).setY(1), g.arena.T.dust, 18, 2.4, 0.5, 1); g.arena.cheer = 1; g.audio.cheer(0.5); }
+  /** Its hide takes the force out of arrows, except when it is dazed; being shot from afar makes it want to charge. */
+  protected damage(h: Hit) { return h.kind === 'arrow' && this.state !== 'dazed' ? h.dmg * 0.55 : h.dmg; }
+  protected onHurt(h: Hit, part: Part) {
+    if (this.state === 'charge' && h.kind === 'blade' && part === 'head' && h.dmg > 24) { this.struck2 = true; this.daze(); return; } if (this.charging) { this.stagger = 0; return; }
+    super.onHurt(h, part); if (h.kind === 'arrow') { this.stagger = 0; if (this.g.player.head.distanceTo(this.pos) > 3.6) this.rest = Math.min(this.rest, 0.5); }
+  }
+  protected onLost(part: Part) { super.onLost(part); if (part !== 'head') this.rest = 3; }
+  animate(dt: number) {
+    super.animate(dt); const b = this.b, S = this.state, T = this.t, k = (now: number, on: boolean, up: number) => damp(now, on ? 1 : 0, on ? up : 7, dt); this.kRoar = k(this.kRoar, S === 'roar', 8); this.kRun = k(this.kRun, S === 'lower' || S === 'charge', 9); this.kDaze = k(this.kDaze, S === 'dazed', 14); if (this.kRoar + this.kRun + this.kDaze < 0.01) return;
+    const mix = (o: { x: number; y: number; z: number }, x: number, y: number, z: number, u: number) => { o.x = lerp(o.x, x, u); o.y = lerp(o.y, y, u); o.z = lerp(o.z, z, u); }, r = this.kRoar, q = this.kRun, z = this.kDaze, sh = 0.05 * Math.sin(T * 52);
+    if (r > 0.01) { // chest out, arms wide, head thrown back
+      mix(b.torso.rotation, 0.42 + sh * 0.5, sh, 0, r); mix(b.head.rotation, 0.55 + sh, 0.18 * Math.sin(T * 9), sh, r); mix(b.armR.rotation, 0.5, -0.4, 1.15 + sh, r); mix(b.armL.rotation, 0.5, 0.4, -1.15 - sh, r); b.foreR.rotation.x = lerp(b.foreR.rotation.x, 1.35, r); b.foreL.rotation.x = lerp(b.foreL.rotation.x, 1.35, r); b.legR.rotation.z = 0.2 * r; b.legL.rotation.z = -0.2 * r; } else b.legR.rotation.z = b.legL.rotation.z = 0;
+    if (q > 0.01) { // bent double, horns to the front, arms swept back; one foot scrapes until it goes
+      const run = S === 'charge'; this.gallop += dt * (run ? 15 : 0); const g = Math.sin(this.gallop), paw = !run ? Math.max(0, Math.sin(this.st * 10.5)) : 0, bob = run ? 0.07 * Math.abs(Math.cos(this.gallop)) : 0; b.hips.position.y = lerp(b.hips.position.y, this.rig.rest[0].y - 0.13 + bob, q); mix(b.torso.rotation, -1.12 + (run ? 0.1 * Math.sin(this.gallop * 2) : 0), 0.06 * g, 0, q); mix(b.head.rotation, -0.5 + (run ? 0 : 0.1 * Math.sin(T * 7)), 0, run ? 0 : 0.12 * Math.sin(T * 5), q); mix(b.armR.rotation, -0.55 - 0.35 * g, 0, 0.35, q); mix(b.armL.rotation, -0.55 + 0.35 * g, 0, -0.35, q); b.foreR.rotation.x = lerp(b.foreR.rotation.x, 0.5, q); b.foreL.rotation.x = lerp(b.foreL.rotation.x, 0.5, q); b.weapon.rotation.x = lerp(b.weapon.rotation.x, -0.9, q);
+      b.legR.rotation.x = lerp(b.legR.rotation.x, run ? 0.25 + 0.95 * g : 0.15 - 0.8 * paw, q); b.legL.rotation.x = lerp(b.legL.rotation.x, run ? 0.25 - 0.95 * g : 0.35, q); b.shinR.rotation.x = lerp(b.shinR.rotation.x, run ? -0.35 - 0.8 * Math.max(0, -Math.cos(this.gallop)) : -0.3 - 0.7 * paw, q); b.shinL.rotation.x = lerp(b.shinL.rotation.x, run ? -0.35 - 0.8 * Math.max(0, Math.cos(this.gallop)) : -0.5, q); }
+    if (z > 0.01) { mix(b.torso.rotation, -0.25, 0.25 * Math.sin(T * 3), 0.22 * Math.sin(T * 2.3), z); mix(b.head.rotation, 0.1 + 0.25 * Math.sin(T * 4.6), 0.35 * Math.sin(T * 2.3), 0.4 * Math.cos(T * 4.6), z); mix(b.armR.rotation, 0.1, 0, 0.25, z); mix(b.armL.rotation, 0.1, 0, -0.25, z); if (Math.random() < dt * 14) { const a = T * 6; this.g.fx.mote(_a.set(this.pos.x + Math.cos(a) * 0.45, 2.35, this.pos.z + Math.sin(a) * 0.45), _b.set(0, 0.05, 0), '#ffe27a', 0.09, 0.5); } }
+    this.rig.mat.glow.value = lerp(this.rig.mat.glow.value, 3.2, Math.max(r, q)); // eyes blaze
+  }
   protected impact() { super.impact(); this.fwd(_a).multiplyScalar(1.35).add(this.pos); _a.y = 0.05; this.g.fx.puff(_a, this.g.arena.T.dust, 14, 2.2, 0.55, 0.9); this.g.audio.play('stomp', _a, 1.2); }
   protected deathSound() { this.g.audio.play('roar', this.pos, 1.1, 0.8); }
 }
-
-/** Harmless practice partner in the hall. It never dies. */
 export class Dummy extends Enemy {
   kind = 'dummy'; counts = false; constructor(g: Game) { super(g, defOf('dummy'), 60); this.entering = false; this.barY = 2.02; manVols((...a) => this.vol(...a)); this.limbs = MAN; }
   think(dt: number) { this.vel.set(0, 0, 0); if (this.lost.size && this.t - this.lastHit > 3) { this.regrow(); this.g.fx.puff(this.pos.clone().setY(1), '#fff0d0', 10, 1, 0.4, 0.7); this.g.audio.play('pickup', this.pos, 0.5, 0.8); } this.face(this.g.player.head, 3, dt); if (this.t - this.lastHit > 3) this.hp = this.maxHp; }
@@ -157,7 +202,7 @@ export class Healer extends Enemy {
       const T = 1.15 * g.diff.slow; this.face(p, 5, dt); this.staff(); this.arm = clamp(this.st / T); if (this.st < T - 0.28) this.aim.copy(p).setY(p.y - 0.1); for (let i = 0; i < 2; i++) if (rnd() < 0.7) g.fx.bolt(this.tip, _c.set(range(-1, 1), range(-1, 1), range(-1, 1)).multiplyScalar(0.12 + 0.3 * this.arm).add(this.tip), 0.004 + 0.004 * this.arm, 0.05, 2); if (rnd() < dt * 40) g.fx.burst(this.tip, '#8fc4ff', 1, 0.8, 0.05 + 0.09 * this.arm, 0.3, 0);
       if (this.st > T) { this.set('bolt'); this.did = false; this.aim.sub(this.tip).normalize(); g.audio.play('zap', this.tip, 1.3); } return; }
     if (S === 'bolt') { this.staff(); this.arm = 1; if (this.st > 0.36) { this.set('rest'); this.zapIn = range(5, 7.5) * g.diff.slow; return; } const res = g.beamHit(this.tip, this.aim); g.fx.bolt(this.tip, res.end, 0.011, 0.02 + Math.min(0.16, this.tip.distanceTo(res.end) * 0.03), 9, 1 - this.st * 1.6); g.fx.burst(res.end, res.what === 'shield' ? '#ffe9a0' : '#9fd0ff', 3, 3, 0.05, 0.3, 4);
-      if (!this.did && res.what !== 'none') { this.did = true; if (res.what === 'player') g.hurt(11 * g.diff.dmg, this.tip, 'zap'); else g.blockedBeam(res.end); } return; }
+      if (!this.did && res.what !== 'none') { this.did = true; if (res.what === 'player') g.hurt(9 * g.diff.dmg, this.tip, 'zap'); else g.blockedBeam(res.end); } return; }
     if (this.tired <= 0 && this.threatened(d)) { this.ward = 2.4; this.blows = 0; this.target = null; this.set('rest'); g.audio.play('bubble', this.pos, 1); return; }
     if (this.zapIn <= 0 && d < 10 && !this.lost.has('armR') && (S !== 'heal' || this.zapIn < -2.5) && g.phase === 'fight') { this.target = null; this.set('zap'); g.audio.play('zapup', this.pos, 1, 1 / g.diff.slow); return; }
     if (!this.target || !this.target.alive || this.target.hp >= this.target.maxHp || (this.pulse > 4 && this.state === 'heal')) { this.target = null; let best = 0.97; if (!this.lost.has('armL') && (this.state !== 'rest' || this.st > 2.2)) for (const e of g.enemies) if (e.alive && e !== this && e.counts && e.hp / e.maxHp < best && e.pos.distanceTo(this.pos) < 13) { best = e.hp / e.maxHp; this.target = e; } if (this.target) { this.pulse = 0; this.set('heal'); g.audio.play('mutter', this.pos, 0.8); } else if (this.state === 'heal') this.set('rest'); }
@@ -240,7 +285,7 @@ export class SkyBeast extends Enemy {
 
 /* ---------------- Toilet: armoured porcelain; only the head can be hurt, and only while it is out ---------------- */
 export class Toilet extends Enemy {
-  kind: string; private up = 0; private lid = 0; private eye = 0; private aim = v3(); private from = v3(); private did = false; private squeak: LoopHandle; private goal = v3(); private wheel = 0; private rattle = 0; private burnt = 0; private king: boolean; private hold: number; opens = 0; private voice: number; private splash: string; private flee = 0; private sq = 0;
+  kind: string; private up = 0; private lid = 0; private eye = 0; private aim = v3(); private from = v3(); private did = false; private squeak: LoopHandle; private goal = v3(); private wheel = 0; private rattle = 0; private burnt = 0; private king: boolean; private hold: number; opens = 0; private voice: number; private splash: string; private flee = 0; private sq = 0; private was = 0; private creak = 0;
   constructor(g: Game, king = false, public style: ToiletStyle = 'toilet') {
     super(g, defOf(king ? 'king' : style), king ? 10 : 3); this.king = king; this.kind = king ? 'king' : 'toilet'; this.scale = king ? 1.55 : 1.12; this.radius = king ? 0.72 : 0.5; this.barY = king ? 2.55 : 1.95; this.shadow = king ? 0.8 : 0.5; this.hold = range(1.5, 3); this.voice = king ? 0.62 : { toilet: 1, gentleman: 0.88, swamp: 1.35, gladiator: 0.74 }[style]; this.splash = style === 'swamp' ? '#9dff4a' : '#8fd8ff'; if (style === 'gentleman') this.barY = 2.3; if (style === 'gladiator') { this.radius = 0.58; this.barY = 2.1; }
     this.vol('head', [0, 0.11, -0.01], [0, 0.2, 0], king ? 0.18 : 0.185); this.vol('base', [0, 0.15, -0.06], [0, 0.42, -0.06], 0.26, true); if (style === 'gentleman') { this.vol('head', [0, 0.3, 0.01], [0, 0.44, 0.01], 0.11); this.vol('base', [-0.18, 1.2, 0.33], [0.18, 1.2, 0.33], 0.18, true); this.vol('base', [0, 0.4, 0.31], [0, 1.05, 0.31], 0.05, true); } else { this.vol('base', [-0.18, 0.74, 0.35], [0.18, 0.74, 0.35], 0.2, true); this.vol('base', [-0.18, 0.92, 0.35], [0.18, 0.92, 0.35], 0.14, true); } this.vol('base', [0, 0.02, -0.15], [0, 0.02, 0.2], 0.22, true);
@@ -252,7 +297,7 @@ export class Toilet extends Enemy {
   headPos(out: Vector3) { return out.set(0, 0.15, 0).applyMatrix4(this.rig.b.head.matrixWorld); }
   private newGoal() { const a = this.g.frontAngle(range(-0.9, 0.9)), r = range(this.king ? 3.4 : 2.6, this.king ? 6 : 5.5), p = this.g.player.head; this.goal.set(p.x + Math.sin(a) * r, 0, p.z + Math.cos(a) * r); this.g.arena.collide(this.goal, this.radius + 0.3); }
   think(dt: number) {
-    const g = this.g, p = g.player.head, fast = this.king ? lerp(0.75, 1, this.hp / this.maxHp) : 1; this.squeak.set(this.pos, clamp(Math.hypot(this.vel.x, this.vel.z) / 1.4) * 0.34, (this.king ? 0.75 : 1) * (0.97 + 0.08 * Math.sin(this.t * 2))); this.rattle = damp(this.rattle, 0, 5, dt);
+    const g = this.g, p = g.player.head, fast = this.king ? lerp(0.75, 1, this.hp / this.maxHp) : 1; const roll = Math.hypot(this.vel.x, this.vel.z), turn = Math.abs(wrapAngle(this.yaw - this.was)) / Math.max(dt, 1e-3); this.was = this.yaw; this.creak = damp(this.creak, clamp(roll / 0.7) + clamp(turn / 3) * 0.6 + (this.state === 'stop' ? 0.7 : 0), 12, dt); this.squeak.set(this.pos, Math.min(1.3, this.creak) * 0.6, (this.king ? 0.72 : 1) * (0.86 + 0.2 * clamp(roll / 2) + 0.1 * Math.sin(this.t * 2.3))); this.rattle = damp(this.rattle, 0, 5, dt);
     if (this.entering) { this.enter(dt, 1.8); return; }
     const S = this.state;
     if (S === 'go') { // roll about, then stop and pop open
