@@ -59,6 +59,7 @@ function skyMesh(T: Theme): Mesh {
   const g = new Mesh(new SphereGeometry(200, 24, 16), m); g.frustumCulled = false; g.renderOrder = 50; return g;
 }
 
+let pmrem: PMREMGenerator | null = null; // kept, because making a new one compiles its shaders again
 const _m = new Matrix4(), _q = new Quaternion(), _s = v3(), _UP = v3(0, 1, 0);
 
 export class Arena {
@@ -230,9 +231,10 @@ export class Arena {
   /** Hits the ground, wall or a prop? Used for arrows and darts. */
   blocked(p: Vector3): boolean { if (p.y < 0.01) return true; const d = Math.hypot(p.x, p.z); if (d > this.R && p.y < this.wallH) return true; if (d > this.R + 7) return p.y < 12 || d > 60; for (const o of this.obstacles) if (p.y < 3 && Math.hypot(p.x - o.x, p.z - o.z) < o.r * 0.75) return this.T.id !== 'bath' || o.r < 1 || p.y < 0.5; return false; }
   /** Reflections and ambient light come from this arena's own sky plus a floor-coloured lower half. */
-  makeEnv(r: WebGLRenderer): Texture {
+  /** Lighting taken from the sky. Dispose the whole target, not just its texture, or the memory is never freed. */
+  makeEnv(r: WebGLRenderer) {
     const s = new Scene(), sky = this.sky.clone(), g = new Mesh(new SphereGeometry(150, 16, 8, 0, TAU, Math.PI * 0.52, Math.PI * 0.48), new MeshBasicMaterial({ color: new Color(this.T.hemi[1]).multiplyScalar(0.55), side: BackSide, fog: false })); s.add(sky, g);
-    const p = new PMREMGenerator(r), t = p.fromScene(s, 0.02, 0.1, 400).texture; p.dispose(); g.geometry.dispose(); (g.material as MeshBasicMaterial).dispose(); return t;
+    const p = (pmrem ??= new PMREMGenerator(r)), t = p.fromScene(s, 0.02, 0.1, 400); g.geometry.dispose(); (g.material as MeshBasicMaterial).dispose(); return t;
   }
   addTo(s: Scene) { s.add(this.root); s.fog = this.fog; }
   dispose() { this.root.removeFromParent(); this.root.traverse((o) => { const m = o as Mesh; if (m.isMesh && m.geometry !== flameGeo && m.geometry !== flagGeo) m.geometry.dispose(); }); this.crowd?.dispose(); this.sun.dispose(); (this.sky.material as ShaderMaterial).dispose(); for (const o of this.own) o.dispose(); }

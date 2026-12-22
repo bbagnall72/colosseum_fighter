@@ -22,7 +22,7 @@ const _a = v3(), _b = v3(), _c = v3();
 
 export class Game {
   scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
-  phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: Texture | null = null;
+  phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: { texture: Texture; dispose(): void } | null = null;
   hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private prize: { root: Group; item: Object3D; kind: 'shield' | 'bow'; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0 };
   /** Set when a session ends, so the page can show the start screen again. */
   onQuit: () => void = () => {};
@@ -46,9 +46,11 @@ export class Game {
   /* ---- Moving between places ---- */
   go(f: () => void) { if (this.then) return; this.fadeTo = 1; this.then = f; }
   get travelling() { return !!this.then; }
+  /** The last arena is freed a few frames late: shaders it shares with the new one then stay compiled, which avoids a long freeze. */
+  private old: { dispose(): void }[] = []; private oldFor = 0;
   private swap(a: Arena) {
     for (const e of this.enemies) e.remove(); this.enemies.length = 0; this.tokens.clear(); this.shots?.clear(); this.queue.length = 0; if (this.prize) { this.prize.root.removeFromParent(); this.prize = null; }
-    this.arena?.dispose(); this.env?.dispose(); this.arena = a; a.addTo(this.scene); this.env = a.makeEnv(this.renderer); this.scene.environment = this.env; this.scene.environmentIntensity = a.T.env; this.audio.music(a.T.tune); this.fx.ambient = a.T.id === 'mushroom' ? '#8dffb8' : a.T.id === 'night' ? '#ff8a3a' : a.T.id === 'hub' ? '#ffc070' : a.T.id === 'bamboo' ? '#fff0c0' : null;
+    for (const o of this.old) o.dispose(); this.old = []; if (this.arena) { this.arena.root.removeFromParent(); this.old.push(this.arena); } if (this.env) this.old.push(this.env); this.oldFor = 4; this.arena = a; a.addTo(this.scene); this.env = a.makeEnv(this.renderer); this.scene.environment = this.env.texture; this.scene.environmentIntensity = a.T.env; this.audio.music(a.T.tune); this.fx.ambient = a.T.id === 'mushroom' ? '#8dffb8' : a.T.id === 'night' ? '#ff8a3a' : a.T.id === 'hub' ? '#ffc070' : a.T.id === 'bamboo' ? '#fff0c0' : null;
     this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true; this.banner.b.mesh.visible = false;
   }
   loadHub(first = false) {
@@ -130,6 +132,7 @@ export class Game {
 
   /* ---- Frame ---- */
   update(dt: number, frame: XRFrame | null = null, ref: XRReferenceSpace | null = null) {
+    if (this.old.length && --this.oldFor < 0) { for (const o of this.old) o.dispose(); this.old = []; }
     this.time += dt; const p = this.player, I = this.input; I.update(dt, frame, ref, { leftHanded: this.save.settings.left, bow: p.mode === 'bow', menu: this.paused || (this.phase === 'hub' && this.lookingAtBoard()) });
     this.fade = clamp(this.fade + clamp(this.fadeTo - this.fade, -dt * 2.4, dt * 2.4)); if (this.then && this.fade >= 1) { const f = this.then; f(); this.then = null; this.fadeTo = 0; }
     if (I.left.bDown || I.right.bDown) this.pause(!this.paused); if (!this.paused) p.move(dt); else p.toWorld(0); const live = !this.paused && !this.then; this.fx.begin();

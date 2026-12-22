@@ -1,7 +1,9 @@
 import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
 import { Desktop } from './core/input';
-import { defOf, EnemyType } from './enemies/creatures';
+import { ALL_TYPES, defOf } from './enemies/creatures';
 import { VrStart } from './core/vr';
+import { THEMES } from './arenas/themes';
+import { surface } from './core/textures';
 import { Game } from './game/game';
 
 const $ = (id: string) => document.getElementById(id)!, start = $('start'), vr = $('vr') as HTMLButtonElement, flat = $('flat') as HTMLButtonElement, note = $('note');
@@ -15,7 +17,7 @@ async function boot() {
   const g = new Game(r); g.input.desk = new Desktop(r.domElement); (window as any).game = g;
   const size = () => { if (r.xr.isPresenting) return; r.setSize(innerWidth, innerHeight); g.cam.aspect = innerWidth / innerHeight; g.cam.updateProjectionMatrix(); }; addEventListener('resize', size); size();
   // Build and compile every creature now, so the first spawn of each does not stutter.
-  for (const k of ['club', 'sword', 'axe', 'brute', 'healer', 'sky', 'toilet', 'gentleman', 'swamp', 'gladiator', 'king'] as EnemyType[]) defOf(k); const warm = defOf('club').instance(); g.scene.add(warm.root); g.update(0.001); r.compile(g.scene, g.cam); g.scene.remove(warm.root); (window as any).warm = warm;
+  for (const k of ALL_TYPES) defOf(k); for (const T of THEMES) for (const n of new Set([T.floor, T.wall, T.trim])) { const m = surface(n); r.initTexture(m.map); r.initTexture(m.normalMap); } const warm = defOf('club').instance(); g.scene.add(warm.root); g.update(0.001); r.compile(g.scene, g.cam); g.scene.remove(warm.root); (window as any).warm = warm;
 
   let playing = false, last = 0, slow = 0, tier = 0;
   const frame = (t: number, f?: XRFrame) => {

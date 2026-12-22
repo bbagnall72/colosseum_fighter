@@ -3,16 +3,27 @@ import type { LoopHandle } from '../core/audio';
 import { RigDef } from '../core/kit';
 import type { Game } from '../game/game';
 import { bruteDef, healerDef, RaiderKind, raiderDef, skyDef, toiletDef } from '../models/creatures';
+import { birdDoctor, stump, toadstool } from '../models/healers';
+import { pilot, puffer, wasp } from '../models/skybeasts';
 import { gentleman, gladiator, swamp } from '../models/toilets';
 import { clamp, damp, lerp, range, rnd, smooth, v3, wrapAngle } from '../core/util';
 import { Enemy, Hit, HitResult, Volume } from './base';
 
 /** 'toilet' is the plain white one the player meets first. */
 export type ToiletStyle = 'toilet' | 'gentleman' | 'swamp' | 'gladiator';
-export type EnemyType = RaiderKind | 'brute' | 'healer' | 'sky' | ToiletStyle | 'king' | 'dummy';
+/** 'healer' is the bird doctor the player meets first; 'sky' is the barrel. */
+export type HealerStyle = 'healer' | 'hermit' | 'toadstool' | 'stump';
+export type SkyStyle = 'sky' | 'wasp' | 'puffer' | 'pilot';
+export type EnemyType = RaiderKind | 'brute' | HealerStyle | SkyStyle | ToiletStyle | 'king' | 'dummy';
 const defs = new Map<string, RigDef>();
 const def = (k: string, f: () => RigDef) => { let d = defs.get(k); if (!d) defs.set(k, (d = f())); return d; };
-export const defOf = (k: EnemyType) => def(k === 'dummy' ? 'club' : k, () => (k === 'brute' ? bruteDef() : k === 'healer' ? healerDef() : k === 'sky' ? skyDef() : k === 'toilet' ? toiletDef() : k === 'gentleman' ? gentleman() : k === 'swamp' ? swamp() : k === 'gladiator' ? gladiator() : k === 'king' ? toiletDef(true) : raiderDef(k === 'dummy' ? 'club' : k)));
+const MODELS: Record<Exclude<EnemyType, 'dummy'>, () => RigDef> = {
+  club: () => raiderDef('club'), sword: () => raiderDef('sword'), axe: () => raiderDef('axe'), brute: bruteDef, healer: birdDoctor, hermit: healerDef, toadstool, stump, sky: skyDef, wasp, puffer, pilot,
+  toilet: () => toiletDef(), gentleman, swamp, gladiator, king: () => toiletDef(true),
+};
+/** Every creature, so all of them can be built before the first fight. */
+export const ALL_TYPES = Object.keys(MODELS) as EnemyType[];
+export const defOf = (k: EnemyType) => { const m = k === 'dummy' ? 'club' : k; return def(m, MODELS[m]); };
 
 const _a = v3(), _b = v3(), _c = v3(), RED = new Color('#ff3a10');
 
@@ -75,7 +86,7 @@ export class Dummy extends Enemy {
 /* ---------------- Healer: keeps its distance and mends the others ---------------- */
 export class Healer extends Enemy {
   kind = 'healer'; private target: Enemy | null = null; private pulse = 0; private raise = 0; private mush = v3(); private side = rnd() < 0.5 ? -1 : 1; healed = 0;
-  constructor(g: Game) { super(g, defOf('healer'), 55 * g.diff.hp); this.barY = 2; this.vol('hips', [0, -0.55, 0], [0, 0, 0], 0.27); this.vol('torso', [0, 0, 0], [0, 0.4, 0], 0.22); this.vol('head', [0, 0.08, 0], [0, 0.2, 0.03], 0.17); }
+  constructor(g: Game, private style: HealerStyle = 'healer') { super(g, defOf(style), 55 * g.diff.hp); this.barY = style === 'stump' ? 2.25 : 2.05; if (style === 'toadstool') this.vol('head', [0, 0.2, 0.03], [0, 0.26, 0.03], 0.32); this.vol('hips', [0, -0.55, 0], [0, 0, 0], 0.27); this.vol('torso', [0, 0, 0], [0, 0.4, 0], 0.22); this.vol('head', [0, 0.08, 0], [0, 0.2, 0.03], 0.17); }
   think(dt: number) {
     const g = this.g, p = g.player.head; this.vel.multiplyScalar(Math.exp(-6 * dt)); if (this.entering) return this.enter(dt, 1.4); if (this.stagger > 0) { this.target = null; return; }
     const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z);
@@ -86,14 +97,14 @@ export class Healer extends Enemy {
   private away(p: Vector3, s: number, dt: number) { _a.set(this.pos.x - p.x, 0, this.pos.z - p.z).normalize(); _b.copy(this.pos).addScaledVector(_a, 2); const R = this.g.arena.R - 1.5, l = Math.hypot(_b.x, _b.z); if (l > R) { _b.multiplyScalar(R / l); _b.x += -_a.z * this.side * 2; _b.z += _a.x * this.side * 2; } this.steer(_b, s, dt); }
   private stream(dt: number) { const e = this.target!; this.mush.set(-0.2, -0.13, 0).applyMatrix4(this.rig.b.foreL.matrixWorld); _a.copy(e.pos); _a.y += e.flying ? 0 : 1.0; const T = 0.7; if (Math.random() < dt * 60) { _b.subVectors(_a, this.mush).divideScalar(T); _b.x += range(-0.35, 0.35); _b.y += range(-0.3, 0.5); _b.z += range(-0.35, 0.35); this.g.fx.mote(this.mush, _b, rnd() < 0.7 ? '#4dff7a' : '#d8ffb0', range(0.07, 0.15), T); } this.g.fx.beam(this.mush, _a, 0.018 + 0.008 * Math.sin(this.t * 22), '#3cff78', 0.5); if ((this.st % 0.9) < dt) { this.g.audio.play('heal', this.pos, 0.7); this.g.fx.burst(_a, '#5dff86', 8, 1, 0.08, 0.8, -1); } }
   protected onHurt(h: Hit) { this.stagger = 0.9; this.knock.set(h.dir.x * 2, 0, h.dir.z * 2); this.set('rest'); this.g.audio.play('mutter', this.pos, 0.9, 1.5); }
-  protected deathSound() { this.g.audio.play('mutter', this.pos, 1, 0.7); this.g.fx.burst(this.pos.clone().setY(1.1), '#e23b3b', 22, 2.5, 0.09, 1, 3); }
+  protected deathSound() { this.g.audio.play('mutter', this.pos, 1, 0.7); this.g.fx.burst(this.pos.clone().setY(1.1), { healer: '#9b4fd6', hermit: '#e23b3b', toadstool: '#3fb6d8', stump: '#ff8a3c' }[this.style], 22, 2.5, 0.09, 1, 3); }
   animate(dt: number) { const b = this.rig.b, h = this.state === 'heal' && this.target ? 1 : 0, s = Math.hypot(this.vel.x, this.vel.z); this.raise = damp(this.raise, h, 7, dt); const u = this.raise; b.hips.position.y = this.rig.rest[0].y + Math.sin(this.t * (2 + s * 5)) * 0.02; b.hips.rotation.z = Math.sin(this.t * 5) * 0.05 * clamp(s); b.torso.rotation.x = lerp(-0.12, 0.08, u) + (this.stagger > 0 ? 0.35 : 0); b.armL.rotation.set(lerp(0.45, 1.75, u), 0, lerp(-0.35, -0.3, u)); b.foreL.rotation.x = lerp(0.9, 0.15, u) + 0.08 * Math.sin(this.t * 9) * u; b.armR.rotation.set(lerp(0.7, 1.1, u), 0, 0.2); b.foreR.rotation.x = lerp(0.8, 1.1, u); b.weapon.rotation.x = -(b.armR.rotation.x + b.foreR.rotation.x) - b.torso.rotation.x + 0.05; b.head.rotation.y = 0.15 * Math.sin(this.t * 1.7); this.rig.mat.glow.value = 1 + u * (1.4 + Math.sin(this.t * 12)); }
 }
 
 /* ---------------- Sky beast: hovers in a flock and spits wooden darts ---------------- */
 export class SkyBeast extends Enemy {
   kind = 'sky'; flying = true; private goal = v3(); private next = range(1.8, 3.6); private shots = 0; private loop: LoopHandle; private spin = 0; private kick = 0; private want = 0;
-  constructor(g: Game) { super(g, defOf('sky'), 45 * g.diff.hp); this.barY = -0.75; this.shadow = 0.5; this.vol('body', [0, -0.12, 0], [0, 0.14, 0], 0.43); this.vol('screw', [0, 0.15, 0], [0, 0.7, 0], 0.3); this.loop = g.audio.loop('whirr', this.pos, 0); this.pick(); }
+  constructor(g: Game, style: SkyStyle = 'sky') { super(g, defOf(style), 45 * g.diff.hp); this.barY = -0.75; this.shadow = 0.5; this.vol('body', [0, -0.12, 0], [0, 0.14, 0], 0.43); this.vol('screw', [0, 0.15, 0], [0, 0.7, 0], 0.3); if (style === 'wasp') { this.vol('body', [0, 0.03, -0.35], [0, 0.03, -0.3], 0.24); this.vol('tail', [0, -0.07, 0.15], [0, -0.17, 0.45], 0.2); } this.loop = g.audio.loop('whirr', this.pos, 0); this.pick(); }
   /** Picks a new spot to hover, trying to stay where the player can see and shoot it. */
   private pick() { for (let i = 0; i < 6; i++) { this.choose(); if (!this.hidden()) return; } }
   private hidden() { const p = this.g.player.head, dx = this.goal.x - p.x, dz = this.goal.z - p.z, l = Math.hypot(dx, dz) || 1; return this.g.arena.obstacles.some((o) => { const t = clamp(((o.x - p.x) * dx + (o.z - p.z) * dz) / (l * l)); return t > 0 && t < 1 && Math.hypot(p.x + dx * t - o.x, p.z + dz * t - o.z) < o.r + 0.5; }); }
@@ -169,4 +180,4 @@ export class Toilet extends Enemy {
     this.rig.mat.glow.value = 1 + this.eye * 6; if (this.eye > 0.2 && this.state === 'charge') { for (const q of [-1, 1]) if (Math.random() < dt * 30) { _a.set(q * 0.056, 0.18, -0.17).applyMatrix4(b.head.matrixWorld); this.g.fx.burst(_a, RED, 1, 0.5, 0.09 * this.eye, 0.25, 0); } }
   }
 }
-export const spawnEnemy = (g: Game, t: EnemyType): Enemy => (t === 'brute' ? new Brute(g) : t === 'healer' ? new Healer(g) : t === 'sky' ? new SkyBeast(g) : t === 'toilet' || t === 'gentleman' || t === 'swamp' || t === 'gladiator' ? new Toilet(g, false, t) : t === 'king' ? new Toilet(g, true) : t === 'dummy' ? new Dummy(g) : new Raider(g, t));
+export const spawnEnemy = (g: Game, t: EnemyType): Enemy => (t === 'brute' ? new Brute(g) : t === 'healer' || t === 'hermit' || t === 'toadstool' || t === 'stump' ? new Healer(g, t) : t === 'sky' || t === 'wasp' || t === 'puffer' || t === 'pilot' ? new SkyBeast(g, t) : t === 'toilet' || t === 'gentleman' || t === 'swamp' || t === 'gladiator' ? new Toilet(g, false, t) : t === 'king' ? new Toilet(g, true) : t === 'dummy' ? new Dummy(g) : new Raider(g, t));

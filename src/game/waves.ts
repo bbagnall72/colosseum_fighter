@@ -15,17 +15,17 @@ export const WAVES: Wave[][] = [
   ],
   [
     { foes: ['club', 'sword', 'healer'], max: 3, hint: 'The mushroom healer mends the others.\nStop it first!' },
-    { foes: ['axe', 'healer', 'swamp', 'sky', 'sky'], max: 5, hint: 'Something green lives in that toilet.' },
-    { foes: ['brute', 'healer', 'swamp', 'sword', 'healer', 'swamp'], max: 5 },
+    { foes: ['axe', 'healer', 'swamp', 'wasp', 'wasp'], max: 5, hint: 'Something green lives in that toilet.' },
+    { foes: ['brute', 'healer', 'swamp', 'sword', 'toadstool', 'swamp'], max: 5 },
   ],
   [
     { foes: ['toilet', 'toilet'], max: 1, hint: 'Welcome to their home.\nOnly the heads can be hurt.' },
     { foes: ['toilet', 'sword', 'gentleman', 'club'], max: 4, hint: 'Your shield stops lasers.' },
-    { foes: ['toilet', 'sky', 'gentleman', 'healer', 'toilet', 'sky'], max: 5 },
+    { foes: ['toilet', 'puffer', 'gentleman', 'hermit', 'toilet', 'puffer'], max: 5 },
   ],
   [
-    { foes: ['axe', 'sky', 'brute', 'healer', 'sky', 'axe'], max: 5 },
-    { foes: ['gladiator', 'sky', 'sword', 'gladiator', 'healer', 'sky', 'sword', 'sky'], max: 6 },
-    { foes: ['king', 'club', 'sky', 'club', 'gladiator', 'sky', 'axe'], max: 4, hint: 'The Golden Throne has arrived!' },
+    { foes: ['axe', 'pilot', 'brute', 'stump', 'pilot', 'axe'], max: 5 },
+    { foes: ['gladiator', 'wasp', 'sword', 'gladiator', 'healer', 'puffer', 'sword', 'pilot'], max: 6 },
+    { foes: ['king', 'club', 'pilot', 'club', 'gladiator', 'sky', 'axe'], max: 4, hint: 'The Golden Throne has arrived!' },
   ],
 ];
