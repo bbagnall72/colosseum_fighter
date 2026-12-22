@@ -1,3 +1,5 @@
+import { WEAPON_SETS } from '../models/arsenal';
+import type { Gear } from '../game/looks';
 import { Group, Mesh, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { Game } from '../game/game';
 import { Hand } from '../core/input';
@@ -14,6 +16,8 @@ export class Player {
   main = wh(); off = wh(); sword = makeSword(); shield = makeShield(); bow = new Bow(); nock: Object3D; gloves: Record<'left' | 'right', Mesh>;
   blade0 = v3(); blade1 = v3(); private pb0 = v3(); private pb1 = v3(); private lt = v3(); private fresh = true; tipSpeed = 0; private cool = new Map<Enemy, number>(); private swished = 0;
   shieldPos = v3(); shieldDir = v3(0, 0, -1); drawing = false; drawDist = 0; private ticks = 0; private snapReady = true; time = 0; private prev = v3(); private stepD = 0;
+  /** Puts the chosen looks of the weapons in the player's hands. */
+  equip(gear: Gear) { const s = this.g.scene, old = [this.sword, this.shield, this.bow.root]; this.sword = WEAPON_SETS[gear.sword].sword(); this.shield = WEAPON_SETS[gear.shield].shield(); this.bow = WEAPON_SETS[gear.bow].bow(); s.remove(...old); for (const o of old) o.traverse((m) => (m as Mesh).geometry?.dispose()); s.add(this.sword, this.shield, this.bow.root); }
   constructor(private g: Game, public cam: PerspectiveCamera, arrow: Object3D) { this.rig.add(cam); this.nock = arrow; arrow.visible = false; this.gloves = { left: makeGlove(-1), right: makeGlove(1) }; g.scene.add(this.rig, this.sword, this.shield, this.bow.root, arrow, this.gloves.left, this.gloves.right); }
   get hands(): { main: Hand; off: Hand } { const i = this.g.input; return this.g.save.settings.left ? { main: i.left, off: i.right } : { main: i.right, off: i.left }; }
   get shieldUp() { return this.g.save.shield && this.mode === 'melee'; }

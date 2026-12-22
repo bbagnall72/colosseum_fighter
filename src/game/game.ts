@@ -10,7 +10,10 @@ import { fresh, load, Save, store } from '../core/save';
 import { clamp, damp, range, rnd, turnTo, v3 } from '../core/util';
 import { Enemy } from '../enemies/base';
 import { Dummy, EnemyType, spawnEnemy, Toilet } from '../enemies/creatures';
-import { arrowGeometry, Bow, makeShield } from '../models/weapons';
+import { WEAPON_SETS } from '../models/arsenal';
+import { arrowGeometry } from '../models/weapons';
+import { LOOKS } from '../arenas/looks';
+import { LOOKS_IN_USE } from './looks';
 import { Player } from '../player/player';
 import { Shots } from './shots';
 import { Banner, Button, Hud, Panel } from './ui';
@@ -21,13 +24,13 @@ const DIFFS = [{ dmg: 0.55, slow: 1.35, hp: 0.8, heal: 0.6, tokens: 1 }, { dmg: 
 const _a = v3(), _b = v3(), _c = v3();
 
 export class Game {
-  scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
+  scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); looks = LOOKS_IN_USE; player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
   phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: { texture: Texture; dispose(): void } | null = null;
   hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private prize: { root: Group; item: Object3D; kind: 'shield' | 'bow'; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0 };
   /** Set when a session ends, so the page can show the start screen again. */
   onQuit: () => void = () => {};
   constructor(public renderer: WebGLRenderer) {
-    this.veil = new Veil(this.cam); this.scene.add(this.fx.root); this.player = new Player(this, this.cam, prop([arrowGeometry()].map((g) => g), charMaterial())); this.shots = new Shots(this, this.scene);
+    this.veil = new Veil(this.cam); this.scene.add(this.fx.root); this.player = new Player(this, this.cam, prop([arrowGeometry()].map((g) => g), charMaterial())); this.player.equip(this.save.gear); this.shots = new Shots(this, this.scene);
     this.menu = new Panel(() => ({ title: 'Paused', buttons: [{ label: 'Keep fighting', wide: true, act: () => this.pause(false) }, ...(this.level >= 0 ? [{ label: 'Restart this arena', act: () => { this.pause(false); this.go(() => this.loadArena(this.level)); } }, { label: 'Back to the hall', act: () => { this.pause(false); this.go(() => this.loadHub()); } }] : []), ...this.settings()] }));
     this.board = new Panel(() => ({ title: 'Settings', buttons: this.settings(true) })); this.menu.root.visible = false; this.scene.add(this.menu.root, this.menu.dot, this.menu.ray, this.board.root, this.board.dot, this.board.ray, this.hud.b.mesh, this.banner.b.mesh);
     this.audio.musicVol = this.save.settings.music; this.loadHub(true);
@@ -40,7 +43,7 @@ export class Game {
       { label: 'Sword hand: ' + (s.left ? 'Left' : 'Right'), act: () => { s.left = !s.left; up(); } }, { label: 'Sword tilt: ' + ['Upright', 'Middle', 'Forward'][s.swordTilt], act: () => { s.swordTilt = (s.swordTilt + 1) % 3; up(); } },
       { label: 'Shield: ' + (s.shieldArm ? 'On forearm' : 'In fist'), act: () => { s.shieldArm = !s.shieldArm; up(); } }, { label: 'Playing: ' + (s.seated ? 'Seated' : 'Standing'), act: () => { s.seated = !s.seated; up(); } },
       { label: 'Music: ' + (s.music === 0 ? 'Off' : s.music < 0.7 ? 'Low' : 'High'), act: () => { s.music = s.music === 0 ? 0.5 : s.music < 0.7 ? 1 : 0; this.audio.musicVol = s.music; this.audio.volumes(); up(); } } ];
-    if (full) b.push({ label: 'Start over', act: () => { const set = this.save.settings; this.save = fresh(); this.save.settings = set; this.player.mode = 'melee'; up(); this.banner.show('Fresh start', 'You have only your sword.', this.player.head, this.player.yaw); } }); return b;
+    if (full) b.push({ label: 'Start over', act: () => { const set = this.save.settings; this.save = fresh(); this.save.settings = set; this.player.equip(this.save.gear); this.player.mode = 'melee'; up(); this.banner.show('Fresh start', 'You have only your sword.', this.player.head, this.player.yaw); } }); return b;
   }
 
   /* ---- Moving between places ---- */
@@ -60,7 +63,7 @@ export class Game {
   }
   private greet = ''; private greeted = false;
   loadArena(i: number, wave = 0) {
-    this.swap(makeArena(i)); this.board.root.visible = false; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
+    const ls = this.looks.arenas[i], id = THEMES[i].id; if (this.level !== i) this.save.visits[i]++; /* trying again keeps the same look */ const look = ls[(this.save.visits[i] - 1) % ls.length]; this.swap(makeArena(i, look === 'a' ? undefined : LOOKS[id][look.charCodeAt(0) - 98])); this.board.root.visible = false; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
     if (i > 0 && !this.save.shield) this.save.shield = true; if (i > 0 && !this.save.bow) this.save.bow = true; if (i === 0 && wave === 0 && !this.save.bow) this.player.mode = 'melee';
     this.save.best = Math.max(this.save.best, i); store(this.save); this.audio.crowd(0.12); this.set('ready');
   }
@@ -102,7 +105,7 @@ export class Game {
   private spawn(t: EnemyType) { const e = spawnEnemy(this, t); if (e.flying) { const a = this.frontAngle(range(-0.8, 0.8)); e.place(v3(Math.sin(a) * 9, 10, Math.cos(a) * 9), a); } else { const gs = this.arena.gates(), g = gs[this.gateI++ % gs.length]; e.place(v3(g.dir.x * (this.arena.R + 2.4), 0, g.dir.z * (this.arena.R + 2.4)), Math.atan2(g.dir.x, g.dir.z)); } this.enemies.push(e); if (t === 'king') { this.audio.play('horn', e.pos, 1.2, 0.7); } return e; }
   get foesLeft() { return this.queue.length + this.enemies.filter((e) => e.alive && e.counts).length; }
   private offer(kind: 'shield' | 'bow') {
-    const root = new Group(), p = this.player, item = kind === 'shield' ? makeShield() : new Bow().root, ped = prop([part(geo.cyl(0.24, 0.3, 0.12, 20), '#e8cfa6', { p: [0, 0.94, 0] }), part(geo.cyl(0.17, 0.2, 0.84, 16), '#d9bd90', { p: [0, 0.48, 0] }), part(geo.cyl(0.3, 0.34, 0.12, 20), '#e8cfa6', { p: [0, 0.06, 0] }), part(geo.torus(0.25, 0.02, 24, 6), '#e0b04a', { p: [0, 0.99, 0], r: [Math.PI / 2, 0, 0], metal: 0.9, rough: 0.3 })]);
+    const root = new Group(), p = this.player, item = kind === 'shield' ? WEAPON_SETS[this.save.gear.shield].shield() : WEAPON_SETS[this.save.gear.bow].bow().root, ped = prop([part(geo.cyl(0.24, 0.3, 0.12, 20), '#e8cfa6', { p: [0, 0.94, 0] }), part(geo.cyl(0.17, 0.2, 0.84, 16), '#d9bd90', { p: [0, 0.48, 0] }), part(geo.cyl(0.3, 0.34, 0.12, 20), '#e8cfa6', { p: [0, 0.06, 0] }), part(geo.torus(0.25, 0.02, 24, 6), '#e0b04a', { p: [0, 0.99, 0], r: [Math.PI / 2, 0, 0], metal: 0.9, rough: 0.3 })]);
     item.position.y = 1.4; root.add(ped, item); _a.set(p.head.x - Math.sin(p.yaw) * 1.7, 0, p.head.z - Math.cos(p.yaw) * 1.7); this.arena.collide(_a, 0.6); root.position.copy(_a).setY(-1.9); this.scene.add(root); this.prize = { root, item, kind, y: -1.9 }; this.set('reward'); this.audio.play('door', _a, 0.6, 1.4);
     this.banner.show(kind === 'shield' ? 'A shield!' : 'A bow!', 'Reach out and take it', p.head, p.yaw, 6);
   }

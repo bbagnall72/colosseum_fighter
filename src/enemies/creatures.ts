@@ -5,8 +5,11 @@ import type { Game } from '../game/game';
 import { bruteDef, healerDef, RaiderKind, raiderDef, skyDef, toiletDef } from '../models/creatures';
 import { birdDoctor, stump, toadstool } from '../models/healers';
 import { pilot, puffer, wasp } from '../models/skybeasts';
+import { BRUTE_DESIGNS } from '../models/brutes';
+import { FIGHTER_DESIGNS } from '../models/fighters';
 import { gentleman, gladiator, swamp } from '../models/toilets';
 import { clamp, damp, lerp, range, rnd, smooth, v3, wrapAngle } from '../core/util';
+import type { Looks } from '../game/looks';
 import { Enemy, Hit, HitResult, Volume } from './base';
 
 /** 'toilet' is the plain white one the player meets first. */
@@ -26,6 +29,12 @@ export const ALL_TYPES = Object.keys(MODELS) as EnemyType[];
 export const defOf = (k: EnemyType) => { const m = k === 'dummy' ? 'club' : k; return def(m, MODELS[m]); };
 
 const _a = v3(), _b = v3(), _c = v3(), RED = new Color('#ff3a10');
+
+/** The model of a ground fighter or brute in one of its looks. */
+const lookOf = (k: RaiderKind | 'brute', look: string) => (look === 'a' ? defOf(k) : def(k + '-' + look, () => (k === 'brute' ? BRUTE_DESIGNS[look]() : FIGHTER_DESIGNS[look](k))));
+/** Builds every model the current looks need, so nothing is made during a fight. */
+export const buildModels = (l: Looks) => { for (const k of ALL_TYPES) defOf(k); for (const f of new Set(l.fighters.join(''))) for (const k of ['club', 'sword', 'axe'] as const) lookOf(k, f); for (const b of new Set(l.brutes.join(''))) lookOf('brute', b); };
+const oneOf = (letters: string | undefined) => (letters ? letters[Math.floor(rnd() * letters.length)] : 'a');
 
 /* ---------------- Ground fighters: walk in, circle, wind up, strike, recover ---------------- */
 abstract class Melee extends Enemy {
@@ -63,13 +72,13 @@ abstract class Melee extends Enemy {
 
 export class Raider extends Melee {
   kind: string; constructor(g: Game, k: RaiderKind) {
-    super(g, defOf(k), 72 * g.diff.hp); this.kind = k; this.scale = range(0.94, 1.03); this.barY = 2.02;
+    super(g, lookOf(k, oneOf(g.looks.fighters[g.level])), 72 * g.diff.hp); this.kind = k; this.scale = range(0.94, 1.03); this.barY = 2.02;
     if (k === 'sword') { this.speed = 1.75; this.dmg = 11; this.windup = 0.65; } else if (k === 'axe') { this.speed = 1.4; this.dmg = 15; this.windup = 0.9; this.maxHp = this.hp = 95 * g.diff.hp; }
     this.vol('torso', [0, 0, 0], [0, 0.42, 0], 0.21); this.vol('head', [0, 0.1, 0], [0, 0.13, 0], 0.17); this.vol('hips', [0, -0.5, 0], [0, 0, 0], 0.17);
   }
 }
 export class Brute extends Melee {
-  kind = 'brute'; constructor(g: Game) { super(g, defOf('brute'), 210 * g.diff.hp); this.speed = 1.05; this.reach = 1.75; this.dmg = 24; this.windup = 1.15; this.recover = 1.7; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
+  kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', oneOf(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.05; this.reach = 1.75; this.dmg = 24; this.windup = 1.15; this.recover = 1.7; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
     this.vol('torso', [0, 0.1, 0], [0, 0.5, 0], 0.4); this.vol('head', [0, 0, -0.08], [0, 0, 0], 0.22); this.vol('hips', [0, -0.55, 0], [0, 0, 0], 0.27); this.vol('armR', [0, -0.35, 0], [0, 0, 0], 0.15); this.vol('armL', [0, -0.35, 0], [0, 0, 0], 0.15); }
   protected impact() { super.impact(); this.fwd(_a).multiplyScalar(1.35).add(this.pos); _a.y = 0.05; this.g.fx.puff(_a, this.g.arena.T.dust, 14, 2.2, 0.55, 0.9); this.g.audio.play('stomp', _a, 1.2); }
   protected deathSound() { this.g.audio.play('roar', this.pos, 1.1, 0.8); }
