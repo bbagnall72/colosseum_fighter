@@ -23,7 +23,6 @@ function key(b: Board, t: string, x: number, y: number, r: number) { const g = b
 function line(b: Board, pts: [number, number][]) { const g = b.g; g.strokeStyle = GOLD; g.lineWidth = 6; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); }
 function sword(b: Board, x: number, y: number, s: number) { const g = b.g; g.save(); g.translate(x, y); g.rotate(0.6); g.scale(s, s); g.fillStyle = '#dfe8f0'; g.beginPath(); g.moveTo(-9, 28); g.lineTo(-9, -60); g.lineTo(0, -80); g.lineTo(9, -60); g.lineTo(9, 28); g.fill(); g.fillStyle = '#d9a93a'; g.fillRect(-30, 26, 60, 11); g.fillStyle = '#7a4a26'; g.fillRect(-6, 37, 12, 32); g.beginPath(); g.arc(0, 74, 9, 0, 7); g.fillStyle = '#d9a93a'; g.fill(); g.restore(); }
 function bow(b: Board, x: number, y: number, s: number) { const g = b.g; g.save(); g.translate(x, y); g.scale(s, s); g.lineCap = 'round'; g.strokeStyle = '#b8743a'; g.lineWidth = 12; g.beginPath(); g.moveTo(-18, -78); g.quadraticCurveTo(62, 0, -18, 78); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(-18, -78); g.lineTo(-40, 0); g.lineTo(-18, 78); g.stroke(); g.strokeStyle = '#e8d0a0'; g.lineWidth = 6; g.beginPath(); g.moveTo(-40, 0); g.lineTo(52, 0); g.stroke(); g.fillStyle = '#dfe8f0'; g.beginPath(); g.moveTo(52, -13); g.lineTo(78, 0); g.lineTo(52, 13); g.fill(); g.restore(); }
-function heart(b: Board, x: number, y: number, s: number) { const g = b.g; g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = '#ff4a5a'; g.beginPath(); g.moveTo(0, 38); g.bezierCurveTo(-62, -4, -34, -46, 0, -16); g.bezierCurveTo(34, -46, 62, -4, 0, 38); g.fill(); g.restore(); }
 function arrows(b: Board, x: number, y: number, s: number) { for (const d of [-1, 1]) { const yy = y + d * 12 * s; line(b, [[x - 34 * s, yy], [x + 34 * s, yy]]); line(b, [[x + d * 18 * s, yy - 12 * s], [x + d * 34 * s, yy], [x + d * 18 * s, yy + 12 * s]]); } }
 
 export type Pic = 'switch' | 'bow' | 'sticks';
@@ -34,18 +33,17 @@ export function picture(b: Board, p: Pic, left: boolean) {
   else { const s = left ? 'side-left' : 'side-right'; controller(b, s, left ? 90 : 540, 170, 225, ['trigger']); b.text('Trigger', left ? 270 : 800, 425, 50, GOLD); controller(b, left ? 'left' : 'right', left ? 760 : 90, 132, 330, [left ? 'x' : 'a']); key(b, left ? 'X' : 'A', left ? 700 : 330, 190, 44); bow(b, left ? 700 : 350, 345, 0.8); }
 }
 
-/** Two big boards in the hall: every control, and how to fight. */
+/** The big board in the hall that shows every control. */
 export class Guide {
-  root = new Group(); private boards: Board[] = []; private shown = '';
+  root = new Group(); private board: Board; private shown = '';
   constructor() {
-    for (const [i, a] of [1.95, -1.95].entries()) {
-      const b = new Board(1536, 1024, 3.2); b.tex.generateMipmaps = true; b.tex.minFilter = LinearMipmapLinearFilter; b.tex.anisotropy = 8; const w = 3.2, h = 3.2 * 1024 / 1536, G = new Group(), frame = prop([part(geo.box(w + 0.1, h + 0.1, 0.05, 0.02), '#5b3a1e', { p: [0, 0, -0.035] }), ...[-1, 1].flatMap((s) => [part(geo.box(0.07, h + 0.16, 0.09, 0.015), '#c99a3e', { p: [s * (w / 2 + 0.04), 0, -0.03], metal: 0.85, rough: 0.35 }), part(geo.box(w + 0.16, 0.07, 0.09, 0.015), '#c99a3e', { p: [0, s * (h / 2 + 0.04), -0.03], metal: 0.85, rough: 0.35 })])]) as Mesh;
-      G.add(frame, b.mesh); (b.mesh.material as { transparent: boolean }).transparent = false; G.position.set(Math.sin(a) * 6.3, 1.9, -Math.cos(a) * 6.3); G.rotation.y = Math.atan2(-G.position.x, 3 - G.position.z); this.root.add(G); this.boards[i] = b;
+    { const a = 1.95, b = new Board(1536, 1024, 3.2); b.tex.generateMipmaps = true; b.tex.minFilter = LinearMipmapLinearFilter; b.tex.anisotropy = 8; const w = 3.2, h = 3.2 * 1024 / 1536, G = new Group(), frame = prop([part(geo.box(w + 0.1, h + 0.1, 0.05, 0.02), '#5b3a1e', { p: [0, 0, -0.035] }), ...[-1, 1].flatMap((s) => [part(geo.box(0.07, h + 0.16, 0.09, 0.015), '#c99a3e', { p: [s * (w / 2 + 0.04), 0, -0.03], metal: 0.85, rough: 0.35 }), part(geo.box(w + 0.16, 0.07, 0.09, 0.015), '#c99a3e', { p: [0, s * (h / 2 + 0.04), -0.03], metal: 0.85, rough: 0.35 })])]) as Mesh;
+      G.add(frame, b.mesh); (b.mesh.material as { transparent: boolean }).transparent = false; G.position.set(Math.sin(a) * 6.3, 1.9, -Math.cos(a) * 6.3); G.rotation.y = Math.atan2(-G.position.x, 3 - G.position.z); this.root.add(G); this.board = b;
     }
     void picturesReady.then(() => { this.shown = ''; });
   }
   draw(keys: boolean, left: boolean) {
-    const id = `${keys}${left}`; if (id === this.shown) return; this.shown = id; const [c, f] = this.boards; for (const b of this.boards) b.round(0, 0, 1536, 1024, 10, '#241509');
+    const id = `${keys}${left}`; if (id === this.shown) return; this.shown = id; const c = this.board; c.round(0, 0, 1536, 1024, 10, '#241509');
     c.text('Controls', 768, 78, 96, '#ffd878');
     if (keys) [['W A S D', 'Walk'], ['Mouse', 'Look and aim'], ['Left click', 'Swing, or hold to draw the bow'], ['Right click', 'Raise the shield'], ['Q', 'Swap sword and bow'], ['Tab', 'Menu']].forEach(([k, t], i) => { c.text(k, 90, 220 + i * 128, 66, GOLD, 'left'); c.text(t, 560, 220 + i * 128, 66, CREAM, 'left', true, 920); });
     else {
@@ -53,9 +51,7 @@ export class Guide {
       call(L('stick'), 220, -1, 'Left stick', 'Walk'); call(L('x'), 420, -1, 'X', 'Sword or bow'); call(R('stick'), 220, 1, 'Right stick', 'Turn'); call(R('a'), 420, 1, 'A', 'Sword or bow'); const ly = L('y'), rb = R('b'); line(c, [[ly[0] + 26, ly[1]], [768, 186]]); line(c, [[rb[0] - 26, rb[1]], [768, 186]]); c.text('Y or B: Menu', 768, 156, 54, GOLD);
       const s = left ? 'side-left' : 'side-right'; controller(c, s, 90, 748, 230, ['trigger']); c.text('Trigger (index finger)', 560, 800, 62, GOLD, 'left', true, 930); c.text('Hold to draw the bow, let go to shoot.', 560, 878, 50, CREAM, 'left', true, 930); c.text('Also presses buttons on boards.', 560, 942, 50, CREAM, 'left', true, 930);
     }
-    f.text('How to fight', 768, 78, 96, '#ffd878'); const rows: [(x: number, y: number) => void, string, string][] = [
-      [(x, y) => sword(f, x, y, 0.72), 'Sword', 'Swing fast. Arms, legs and heads can come off!'], [(x, y) => bow(f, x, y, 0.72), 'Bow', keys ? 'Hold left click, aim, let go' : 'Hand to the string, hold trigger, pull back, let go'], [(x, y) => { f.round(x - 42, y - 48, 84, 74, 12, '#a8422a', '#d9a93a', 7); const g = f.g; g.beginPath(); g.moveTo(x - 42, y + 18); g.lineTo(x, y + 58); g.lineTo(x + 42, y + 18); g.fillStyle = '#a8422a'; g.fill(); }, 'Shield', 'Hold it toward whoever attacks you'], [(x, y) => heart(f, x, y, 1.05), 'Hearts', 'Walk over them to get health back'], [(x, y) => { const g = f.g; g.strokeStyle = '#fff4dc'; g.lineWidth = 17; g.lineCap = 'round'; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(x + s * 16, y + 24); g.quadraticCurveTo(x + s * 64, y + 18, x + s * 50, y - 42); g.stroke(); } f.round(x - 25, y, 50, 48, 18, '#8a4a35'); }, 'Horns down', 'It is about to charge. Step aside!']];
-    rows.forEach(([d, t, s], i) => { const y = 226 + i * 158; d(120, y); f.text(t, 230, y - 32, 68, GOLD, 'left'); f.text(s, 230, y + 40, 54, CREAM, 'left', true, 1270); }); c.push(); f.push();
+    c.push();
   }
 }
 

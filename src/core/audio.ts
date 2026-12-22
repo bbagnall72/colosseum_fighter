@@ -65,6 +65,7 @@ const DEFS: Record<string, [number, () => Gen]> = {
   laser: [0.55, () => { const o = saw(), q = saw(), f = lp(0.35); return (t) => f(o(880 - 700 * t) + q(887 - 690 * t)) * 0.55 * env(t, 0.004, 0.3); }],
   sizzle: [0.4, () => { const f = lp(0.6); return (t) => f(n()) * (0.5 + 0.5 * Math.random()) * Math.exp(-t / 0.13) * 0.8; }],
   drop: [0.7, () => { const o = osc(), q = osc(); return (t) => (o(660 + 500 * t) + 0.5 * q(990 + 750 * t)) * env(t, 0.01, 0.2) * 0.6; }],
+  dizzy: [2.2, () => { const o = osc(); return (t) => { const k = (t * 3.2) % 1; return o(2100 + 900 * Math.sin(k * 9) + 250 * Math.sin(t * 5)) * Math.max(0, Math.sin(Math.min(1, k * 1.7) * Math.PI)) * 0.5 * Math.min(1, (2.2 - t) * 2); }; }], // birds round a sore head
   bellow: voice(1.9, (t) => 62 + 46 * Math.sin(Math.min(1, t / 1.5) * Math.PI) + 5 * Math.sin(t * 47) + n() * 9, (t) => [420 + 380 * Math.sin(Math.min(1, t / 1.5) * Math.PI), 1000, 2300], 7.5),
   yelp: [1.0, () => { const s = saw(), q = saw(), f = lp(0.16), h = lp(0.03); return (t) => { const p = 330 + 420 * Math.exp(-(((t - 0.12) / 0.1) ** 2)) - 230 * t + 26 * Math.sin(t * 44), x = f(s(p) + 0.5 * q(p * 2.02)); return (x - h(x)) * 1.5 * Math.min(1, t * 40) * Math.min(1, (1 - t) * 3); }; }],
   boing: [0.6, () => { const o = osc(), q = osc(); return (t) => (o(150 + 90 * t + 70 * Math.sin(t * 62) * Math.exp(-t * 4)) + 0.4 * q(330 + 120 * Math.sin(t * 62) * Math.exp(-t * 4))) * Math.exp(-t / 0.17); }],

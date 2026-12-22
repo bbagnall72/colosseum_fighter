@@ -1,8 +1,8 @@
 import type { Cover } from '../arenas/arena';
 import type { Round } from '../arenas/nav';
-import { Color, Vector3 } from 'three';
+import { Color, ExtrudeGeometry, Mesh, Shape, Vector3 } from 'three';
 import type { LoopHandle } from '../core/audio';
-import { RigDef } from '../core/kit';
+import { part, prop, RigDef } from '../core/kit';
 import type { Game } from '../game/game';
 import { bruteDef, healerDef, RaiderKind, raiderDef, skyDef, toiletDef } from '../models/creatures';
 import { birdDoctor, stump, toadstool } from '../models/healers';
@@ -109,57 +109,72 @@ export class Raider extends Melee {
     this.limbs = MAN; manVols((...a) => this.vol(...a));
   }
 }
+/** How long a brute scrapes the ground before it charges, in seconds. */
+const PAW = 1.1;
+const _dust = new Color(), WHITE = new Color('#ffffff');
+/** A ring of stars for whoever has run into a wall. */
+function starRing() {
+  const s = new Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5, r = i % 2 ? 0.045 : 0.11; if (i) s.lineTo(Math.sin(a) * r, Math.cos(a) * r); else s.moveTo(0, r); } s.closePath(); const star = new ExtrudeGeometry(s, { depth: 0.025, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.012, bevelSegments: 1 });
+  const m = prop([0, 1, 2, 3, 4].map((i) => { const a = i * Math.PI * 0.4; return part(star, i % 2 ? '#fff0a0' : '#ffd21f', { p: [Math.sin(a) * 0.46, 0.05 * (i % 2), Math.cos(a) * 0.46], r: [0, a, 0], glow: 1, vary: 0, ao: 0 }); })) as Mesh; m.castShadow = false; return m;
+}
+let ringShape: Mesh | null = null;
 export class Brute extends Melee {
-  kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', nextBrute(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.3; this.reach = 1.75; this.dmg = 24; this.windup = 1.05; this.recover = 1.5; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
+  kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', nextBrute(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.05; this.reach = 1.75; this.dmg = 24; this.windup = 1.05; this.recover = 1.5; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
     this.vol('torso', [0, 0.1, 0], [0, 0.5, 0], 0.4); this.vol('head', [0, 0, -0.08], [0, 0, 0], 0.22); this.vol('hips', [0, -0.12, 0], [0, 0, 0], 0.28); limbVols((...a) => this.vol(...a), 0.43, 0.45, 0.15, 0.16); this.limbs = { head: 0.5, armR: 0.36, armL: 0.32, legR: 0.4, legL: 0.4 }; }
   /** The charge: rest time before the next one, its direction, how far it has run, whether it has struck, and how much of each pose shows. */
-  private rest = range(0.4, 1.6); private dir = v3(); private ran = 0; private struck2 = false; private fresh = true; private last = v3(); private slowed = 0; private kRoar = 0; private kRun = 0; private kDaze = 0; private gallop = 0; private hoof = 0;
+  private rest = range(0.4, 1.6); private dir = v3(); private struck2 = false; private fresh = true; private stars: Mesh | null = null; private kRoar = 0; private kRun = 0; private kDaze = 0; private gallop = 0; private hoof = 0;
   private get charging() { return this.state === 'roar' || this.state === 'lower' || this.state === 'charge' || this.state === 'dazed'; }
   think(dt: number) {
     const g = this.g, p = g.player.head, dx = p.x - this.pos.x, dz = p.z - this.pos.z, d = Math.hypot(dx, dz), S = this.state; this.rest -= dt;
     if (this.headless > 0 || this.entering || !this.charging) {
-      if (!this.entering && this.headless <= 0 && S === 'go' && this.rest <= 0 && d > (this.fresh ? 2 : 3.2) && d < 17 && this.legs === 2 && !this.lost.has('head') && this.stagger <= 0 && g.phase === 'fight' && !g.enemies.some((e) => e !== this && e instanceof Brute && e.alive && e.charging) && g.arena.nav.straight(this.pos, _p.set(p.x, 0, p.z), this.radius, NOBODY)) { this.set('roar'); this.fresh = false; g.audio.play('bellow', this.pos, 1.7, range(0.92, 1.08)); g.arena.cheer = 1; }
+      if (!this.entering && this.headless <= 0 && S === 'go' && this.rest <= 0 && d > (this.fresh ? 2 : 3.2) && d < 17 && this.legs === 2 && !this.lost.has('head') && this.stagger <= 0 && g.phase === 'fight' && !g.enemies.some((e) => e !== this && e instanceof Brute && e.alive && e.charging) && g.arena.nav.straight(this.pos, _p.set(this.pos.x + dx * Math.min(1, 3 / d), 0, this.pos.z + dz * Math.min(1, 3 / d)), this.radius, NOBODY)) { this.set('roar'); this.fresh = false; g.audio.play('bellow', this.pos, 1.7, range(0.92, 1.08)); g.arena.cheer = 1; }
       else return super.think(dt);
     }
     this.vel.multiplyScalar(Math.exp(-9 * dt)); if (this.legs < 2) { this.set('recover'); return; } const slow = g.diff.slow;
-    if (S === 'roar') { this.face(p, 4, dt); if (this.st > 1.15 * slow) this.set('lower'); } // rears up and bellows
+    if (S === 'roar') { this.face(p, 4, dt); if (this.st > 1.1 * slow) { this.set('lower'); this.hoof = 0.12; } } // rears up and bellows
     else if (S === 'lower') { // horns down, scraping the ground
-      this.face(p, 3.5, dt); this.hoof -= dt; if (this.hoof < 0) { this.hoof = 0.3; g.audio.play('stomp', this.pos, 0.6, 1.5); this.fwd(_a).multiplyScalar(-0.5).add(this.pos); g.fx.puff(_a, g.arena.T.dust, 6, 1.6, 0.35, 0.7); }
-      if (this.st > 0.85 * slow) { this.set('charge'); this.fwd(this.dir); this.ran = 0; this.struck2 = false; this.slowed = 0; this.last.copy(this.pos); g.stats.charges++; }
+      if (this.st < PAW * slow - 0.3) this.face(p, 3.5, dt); /* then its line is fixed, which is the moment to step aside */ this.hoof -= dt; if (this.hoof < 0) { this.hoof = PAW * slow / 3; g.audio.play('stomp', this.pos, 0.7, 1.5); this.fwd(_a).multiplyScalar(-0.6).add(this.pos); _dust.set(g.arena.T.dust).lerp(WHITE, 0.35); g.fx.puff(_a, _dust, 12, 1.5, 1, 1.7); _a.addScaledVector(this.fwd(_b), -0.5); g.fx.puff(_a, _dust, 14, 2.4, 0.7, 1.4); }
+      if (this.st > PAW * slow) { this.set('charge'); this.fwd(this.dir); this.struck2 = false; g.stats.charges++; }
     } else if (S === 'charge') {
-      const ahead = this.dir.x * dx + this.dir.z * dz; if (ahead > 2.6 && !this.struck2) { this.face(p, 0.55, dt); this.fwd(this.dir); } // it can only bend its path a little
-      const v = 7.4 / Math.max(0.85, slow), gone = Math.hypot(this.pos.x - this.last.x, this.pos.z - this.last.z); this.ran += gone; if (this.st > 0.25) this.slowed = gone < v * dt * 0.45 ? this.slowed + dt : 0; this.last.copy(this.pos); this.vel.copy(this.dir).multiplyScalar(v * clamp(this.st / 0.3, 0.25, 1));
+      const v = 7.4 / Math.max(0.85, slow); this.vel.copy(this.dir).multiplyScalar(v * clamp(this.st / 0.3, 0.25, 1)); // dead straight, until something stops it
       this.hoof -= dt; if (this.hoof < 0) { this.hoof = 0.17; g.audio.play('stomp', this.pos, 0.9, range(1.1, 1.35)); g.fx.puff(this.pos, g.arena.T.dust, 4, 1.2, 0.4, 0.7); }
-      if (!this.struck2 && d < 1.25 && ahead > -0.2) { this.struck2 = true; this.gore(); if (this.state !== 'charge') return; }
-      if (this.slowed > 0.06) this.daze(); else if (this.ran > 15 || (ahead < -2.2 && this.ran > 3)) { this.set('recover'); this.rest = range(4, 6.5) * slow; }
-    } else if (S === 'dazed') { if (this.st > 2.1 * slow) { this.set('go'); this.rest = range(3, 5) * slow; } }
+      if (!this.struck2 && d < 1.2 && this.dir.x * dx + this.dir.z * dz > -0.2) { this.struck2 = true; this.gore(); if (this.state !== 'charge') return; }
+      // a wall or an obstacle ahead: a glancing touch slides off, anything squarer stops it
+      _a.copy(this.pos).addScaledVector(this.dir, v * dt + 0.04); _b.copy(_a); g.arena.collide(_b, this.radius); _b.sub(_a).setY(0); const push = _b.length(); if ((push > 1e-3 && -_b.dot(this.dir) > push * 0.3) || this.st > 6) this.daze();
+    } else if (S === 'dazed') { this.vel.set(Math.sin(this.st * 5), 0, Math.cos(this.st * 5)).multiplyScalar(0.55); /* small tottering circles, turning round */ this.yaw = wrapAngle(this.yaw + 1.45 * dt); if (this.st > 2.2) { this.set('go'); this.rest = range(2.5, 4) * slow; } }
   }
   /** The horns reach the player. A raised shield takes most of it and stops the charge. */
   private gore() {
-    const g = this.g, p = g.player, b = p.blocks(_b.copy(this.pos).setY(p.head.y)); this.rest = range(5, 7.5) * g.diff.slow; if (b === 'shield') { g.audio.play('block', p.shieldPos, 1.5, 0.7); g.fx.burst(p.shieldPos, '#ffe08a', 34, 4.4, 0.07, 0.5, 7); p.hands.off.pulse(1, 300); g.stats.blocks++; g.hurt(7 * g.diff.dmg, this.pos, 'melee'); this.daze(); return; }
+    const g = this.g, p = g.player, b = p.blocks(_b.copy(this.pos).setY(p.head.y)); if (b === 'shield') { g.audio.play('block', p.shieldPos, 1.5, 0.7); g.fx.burst(p.shieldPos, '#ffe08a', 34, 4.4, 0.07, 0.5, 7); p.hands.off.pulse(1, 300); g.stats.blocks++; g.hurt(7 * g.diff.dmg, this.pos, 'melee'); this.daze(); return; }
     g.audio.play('stomp', this.pos, 1.5, 0.8); g.hurt(27 * g.diff.dmg, this.pos, 'charge');
   }
   /** Ran into something hard: it reels about, wide open. */
-  private daze() { const g = this.g; this.set('dazed'); g.stats.dazed++; this.vel.set(0, 0, 0); this.knock.copy(this.dir).multiplyScalar(-2.4); g.audio.play('stomp', this.pos, 1.6, 0.7); g.audio.play('crack', this.pos, 1.2, 0.7); g.fx.puff(_a.copy(this.dir).multiplyScalar(0.8).add(this.pos).setY(1), g.arena.T.dust, 18, 2.4, 0.5, 1); g.arena.cheer = 1; g.audio.cheer(0.5); }
+  private daze() { const g = this.g; this.set('dazed'); g.stats.dazed++; this.vel.set(0, 0, 0); this.knock.copy(this.dir).multiplyScalar(-2.4); g.audio.play('stomp', this.pos, 1.6, 0.7); g.audio.play('crack', this.pos, 1.2, 0.7); g.audio.play('boing', this.pos, 1.3, 0.6); g.audio.play('dizzy', this.pos, 1.3); g.fx.puff(_a.copy(this.dir).multiplyScalar(0.8).add(this.pos).setY(1), g.arena.T.dust, 18, 2.4, 0.5, 1); g.arena.cheer = 1; g.audio.cheer(0.5); }
   /** Its hide takes the force out of arrows, except when it is dazed; being shot from afar makes it want to charge. */
   protected damage(h: Hit) { return h.kind === 'arrow' && this.state !== 'dazed' ? h.dmg * 0.55 : h.dmg; }
   protected onHurt(h: Hit, part: Part) {
     if (this.state === 'charge' && h.kind === 'blade' && part === 'head' && h.dmg > 24) { this.struck2 = true; this.daze(); return; } if (this.charging) { this.stagger = 0; return; }
-    super.onHurt(h, part); if (h.kind === 'arrow') { this.stagger = 0; if (this.g.player.head.distanceTo(this.pos) > 3.6) this.rest = Math.min(this.rest, 0.5); }
+    super.onHurt(h, part); if (h.kind === 'arrow') { this.stagger = 0; if (this.g.player.head.distanceTo(this.pos) > 3.6) this.rest = Math.min(this.rest, 1.2); }
   }
   protected onLost(part: Part) { super.onLost(part); if (part !== 'head') this.rest = 3; }
   animate(dt: number) {
-    super.animate(dt); const b = this.b, S = this.state, T = this.t, k = (now: number, on: boolean, up: number) => damp(now, on ? 1 : 0, on ? up : 7, dt); this.kRoar = k(this.kRoar, S === 'roar', 8); this.kRun = k(this.kRun, S === 'lower' || S === 'charge', 9); this.kDaze = k(this.kDaze, S === 'dazed', 14); if (this.kRoar + this.kRun + this.kDaze < 0.01) return;
+    super.animate(dt); const b = this.b, S = this.state, T = this.t, k = (now: number, on: boolean, up: number) => damp(now, on ? 1 : 0, on ? up : 7, dt); this.kRoar = k(this.kRoar, S === 'roar', 8); this.kRun = k(this.kRun, S === 'lower' || S === 'charge', 9); this.kDaze = k(this.kDaze, S === 'dazed', 14); if (this.kRoar + this.kRun + this.kDaze < 0.01) { this.stars?.removeFromParent(); return; }
     const mix = (o: { x: number; y: number; z: number }, x: number, y: number, z: number, u: number) => { o.x = lerp(o.x, x, u); o.y = lerp(o.y, y, u); o.z = lerp(o.z, z, u); }, r = this.kRoar, q = this.kRun, z = this.kDaze, sh = 0.05 * Math.sin(T * 52);
     if (r > 0.01) { // chest out, arms wide, head thrown back
       mix(b.torso.rotation, 0.42 + sh * 0.5, sh, 0, r); mix(b.head.rotation, 0.55 + sh, 0.18 * Math.sin(T * 9), sh, r); mix(b.armR.rotation, 0.5, -0.4, 1.15 + sh, r); mix(b.armL.rotation, 0.5, 0.4, -1.15 - sh, r); b.foreR.rotation.x = lerp(b.foreR.rotation.x, 1.35, r); b.foreL.rotation.x = lerp(b.foreL.rotation.x, 1.35, r); b.legR.rotation.z = 0.2 * r; b.legL.rotation.z = -0.2 * r; } else b.legR.rotation.z = b.legL.rotation.z = 0;
     if (q > 0.01) { // bent double, horns to the front, arms swept back; one foot scrapes until it goes
       const run = S === 'charge'; this.gallop += dt * (run ? 15 : 0); const g = Math.sin(this.gallop), paw = !run ? Math.max(0, Math.sin(this.st * 10.5)) : 0, bob = run ? 0.07 * Math.abs(Math.cos(this.gallop)) : 0; b.hips.position.y = lerp(b.hips.position.y, this.rig.rest[0].y - 0.13 + bob, q); mix(b.torso.rotation, -1.12 + (run ? 0.1 * Math.sin(this.gallop * 2) : 0), 0.06 * g, 0, q); mix(b.head.rotation, -0.5 + (run ? 0 : 0.1 * Math.sin(T * 7)), 0, run ? 0 : 0.12 * Math.sin(T * 5), q); mix(b.armR.rotation, -0.55 - 0.35 * g, 0, 0.35, q); mix(b.armL.rotation, -0.55 + 0.35 * g, 0, -0.35, q); b.foreR.rotation.x = lerp(b.foreR.rotation.x, 0.5, q); b.foreL.rotation.x = lerp(b.foreL.rotation.x, 0.5, q); b.weapon.rotation.x = lerp(b.weapon.rotation.x, -0.9, q);
       b.legR.rotation.x = lerp(b.legR.rotation.x, run ? 0.25 + 0.95 * g : 0.15 - 0.8 * paw, q); b.legL.rotation.x = lerp(b.legL.rotation.x, run ? 0.25 - 0.95 * g : 0.35, q); b.shinR.rotation.x = lerp(b.shinR.rotation.x, run ? -0.35 - 0.8 * Math.max(0, -Math.cos(this.gallop)) : -0.3 - 0.7 * paw, q); b.shinL.rotation.x = lerp(b.shinL.rotation.x, run ? -0.35 - 0.8 * Math.max(0, Math.cos(this.gallop)) : -0.5, q); }
-    if (z > 0.01) { mix(b.torso.rotation, -0.25, 0.25 * Math.sin(T * 3), 0.22 * Math.sin(T * 2.3), z); mix(b.head.rotation, 0.1 + 0.25 * Math.sin(T * 4.6), 0.35 * Math.sin(T * 2.3), 0.4 * Math.cos(T * 4.6), z); mix(b.armR.rotation, 0.1, 0, 0.25, z); mix(b.armL.rotation, 0.1, 0, -0.25, z); if (Math.random() < dt * 14) { const a = T * 6; this.g.fx.mote(_a.set(this.pos.x + Math.cos(a) * 0.45, 2.35, this.pos.z + Math.sin(a) * 0.45), _b.set(0, 0.05, 0), '#ffe27a', 0.09, 0.5); } }
+    if (z > 0.01) { // reels about: head rolling, arms flopping, knees knocking
+      const w = T * 5; mix(b.torso.rotation, 0.12 + 0.28 * Math.sin(w), 0.3 * Math.sin(w * 0.5), 0.34 * Math.cos(w), z); mix(b.head.rotation, 0.15 + 0.5 * Math.sin(w + 1), 0.4 * Math.sin(w * 0.5), 0.55 * Math.cos(w + 1), z); mix(b.armR.rotation, 0.5 * Math.sin(w + 2), 0, 0.5 + 0.35 * Math.cos(w), z); mix(b.armL.rotation, 0.5 * Math.sin(w + 4), 0, -0.5 + 0.35 * Math.cos(w), z);
+      b.legR.rotation.x = lerp(b.legR.rotation.x, 0.2 + 0.4 * Math.sin(w * 2), z); b.legL.rotation.x = lerp(b.legL.rotation.x, 0.2 - 0.4 * Math.sin(w * 2), z); b.legR.rotation.z = -0.16 * z; b.legL.rotation.z = 0.16 * z; b.shinR.rotation.x = lerp(b.shinR.rotation.x, -0.45, z); b.shinL.rotation.x = lerp(b.shinL.rotation.x, -0.45, z);
+      const m = (this.stars ??= (ringShape ??= starRing()).clone()), root = this.rig.root; if (m.parent !== root) root.add(m); b.head.getWorldPosition(m.position); root.worldToLocal(m.position); m.position.y += 0.52; m.rotation.set(0.16 * Math.sin(w), T * 4.5, 0.16 * Math.cos(w)); m.scale.setScalar(z);
+    } else this.stars?.removeFromParent();
     this.rig.mat.glow.value = lerp(this.rig.mat.glow.value, 3.2, Math.max(r, q)); // eyes blaze
   }
   protected impact() { super.impact(); this.fwd(_a).multiplyScalar(1.35).add(this.pos); _a.y = 0.05; this.g.fx.puff(_a, this.g.arena.T.dust, 14, 2.2, 0.55, 0.9); this.g.audio.play('stomp', _a, 1.2); }
+  die(d: Vector3) { this.stars?.removeFromParent(); super.die(d); }
+  protected cleanup() { this.stars?.removeFromParent(); }
   protected deathSound() { this.g.audio.play('roar', this.pos, 1.1, 0.8); }
 }
 export class Dummy extends Enemy {

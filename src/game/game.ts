@@ -27,8 +27,9 @@ export type Phase = 'hub' | 'ready' | 'fight' | 'rest' | 'reward' | 'cleared' | 
 /**
  * Easy, normal and hard. `hearts` is the chance that a fallen enemy leaves one and `heart` what it gives back; `rest` is
  * the health given between waves, and `regen` how far health comes back by itself after a while without a hit.
+ * Only easy has those two: on normal and hard, hearts are the only way to heal during an arena.
  */
-const DIFFS = [{ dmg: 0.7, slow: 1.35, hp: 0.8, heal: 0.6, tokens: 1, hearts: 0.45, heart: 40, rest: 40, regen: 60 }, { dmg: 1.6, slow: 0.9, hp: 1, heal: 1, tokens: 2, hearts: 0.3, heart: 30, rest: 20, regen: 25 }, { dmg: 2.2, slow: 0.8, hp: 1.25, heal: 1.4, tokens: 2, hearts: 0.25, heart: 25, rest: 10, regen: 0 }];
+const DIFFS = [{ dmg: 0.7, slow: 1.35, hp: 0.8, heal: 0.6, tokens: 1, hearts: 0.45, heart: 40, rest: 40, regen: 60 }, { dmg: 1.6, slow: 0.9, hp: 1, heal: 1, tokens: 2, hearts: 0.3, heart: 30, rest: 0, regen: 0 }, { dmg: 2.2, slow: 0.8, hp: 1.25, heal: 1.4, tokens: 2, hearts: 0.25, heart: 25, rest: 0, regen: 0 }];
 /** The shield, the bow, or the letter of a weapon set. */
 type Prize = 'shield' | 'bow' | 'b' | 'c' | 'd';
 const _a = v3(), _b = v3(), _c = v3();

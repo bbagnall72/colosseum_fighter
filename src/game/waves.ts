@@ -10,7 +10,7 @@ export const WAVES: Wave[][] = [
   ],
   [
     { foes: ['sky', 'sky', 'sky'], max: 2, hint: 'Put your hand on the string, hold the trigger,\npull back, and let go.', pic: 'bow' },
-    { foes: ['sky', 'sky', 'club', 'sky'], max: 4, hint: 'Your shield stops darts.' },
+    { foes: ['sky', 'sky', 'club', 'sky'], max: 4 },
     { foes: ['sky', 'gentleman', 'sky', 'sky', 'sword', 'sky', 'sky'], max: 5, hint: 'A gentleman has come to watch.\nAim for the top hat!' },
   ],
   [
