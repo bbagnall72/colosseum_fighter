@@ -1,6 +1,6 @@
 import { ACESFilmicToneMapping, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGLRenderer } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { TOILET_DESIGNS } from './designs/toilets';
+import { TOILET_DESIGNS } from './models/toilets';
 import { makeArena, makeHub } from './arenas/build';
 import { THEMES } from './arenas/themes';
 import { bruteDef, healerDef, raiderDef, skyDef, toiletDef } from './models/creatures';

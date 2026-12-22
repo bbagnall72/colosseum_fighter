@@ -3,13 +3,16 @@ import type { LoopHandle } from '../core/audio';
 import { RigDef } from '../core/kit';
 import type { Game } from '../game/game';
 import { bruteDef, healerDef, RaiderKind, raiderDef, skyDef, toiletDef } from '../models/creatures';
+import { gentleman, gladiator, swamp } from '../models/toilets';
 import { clamp, damp, lerp, range, rnd, smooth, v3, wrapAngle } from '../core/util';
 import { Enemy, Hit, HitResult, Volume } from './base';
 
-export type EnemyType = RaiderKind | 'brute' | 'healer' | 'sky' | 'toilet' | 'king' | 'dummy';
+/** 'toilet' is the plain white one the player meets first. */
+export type ToiletStyle = 'toilet' | 'gentleman' | 'swamp' | 'gladiator';
+export type EnemyType = RaiderKind | 'brute' | 'healer' | 'sky' | ToiletStyle | 'king' | 'dummy';
 const defs = new Map<string, RigDef>();
 const def = (k: string, f: () => RigDef) => { let d = defs.get(k); if (!d) defs.set(k, (d = f())); return d; };
-export const defOf = (k: EnemyType) => def(k === 'dummy' ? 'club' : k, () => (k === 'brute' ? bruteDef() : k === 'healer' ? healerDef() : k === 'sky' ? skyDef() : k === 'toilet' ? toiletDef() : k === 'king' ? toiletDef(true) : raiderDef(k === 'dummy' ? 'club' : k)));
+export const defOf = (k: EnemyType) => def(k === 'dummy' ? 'club' : k, () => (k === 'brute' ? bruteDef() : k === 'healer' ? healerDef() : k === 'sky' ? skyDef() : k === 'toilet' ? toiletDef() : k === 'gentleman' ? gentleman() : k === 'swamp' ? swamp() : k === 'gladiator' ? gladiator() : k === 'king' ? toiletDef(true) : raiderDef(k === 'dummy' ? 'club' : k)));
 
 const _a = v3(), _b = v3(), _c = v3(), RED = new Color('#ff3a10');
 
@@ -113,10 +116,10 @@ export class SkyBeast extends Enemy {
 
 /* ---------------- Toilet: armoured porcelain; only the head can be hurt, and only while it is out ---------------- */
 export class Toilet extends Enemy {
-  kind: string; private up = 0; private lid = 0; private eye = 0; private aim = v3(); private from = v3(); private did = false; private squeak: LoopHandle; private goal = v3(); private wheel = 0; private rattle = 0; private burnt = 0; private king: boolean; private hold: number; opens = 0; private flee = 0; private sq = 0;
-  constructor(g: Game, king = false) {
-    super(g, defOf(king ? 'king' : 'toilet'), king ? 10 : 3); this.king = king; this.kind = king ? 'king' : 'toilet'; this.scale = king ? 1.55 : 1.12; this.radius = king ? 0.72 : 0.5; this.barY = king ? 2.55 : 1.95; this.shadow = king ? 0.8 : 0.5; this.hold = range(1.5, 3);
-    this.vol('head', [0, 0.11, -0.01], [0, 0.2, 0], king ? 0.18 : 0.185); this.vol('base', [0, 0.15, -0.06], [0, 0.42, -0.06], 0.26, true); this.vol('base', [-0.18, 0.74, 0.35], [0.18, 0.74, 0.35], 0.2, true); this.vol('base', [-0.18, 0.92, 0.35], [0.18, 0.92, 0.35], 0.14, true); this.vol('base', [0, 0.02, -0.15], [0, 0.02, 0.2], 0.22, true);
+  kind: string; private up = 0; private lid = 0; private eye = 0; private aim = v3(); private from = v3(); private did = false; private squeak: LoopHandle; private goal = v3(); private wheel = 0; private rattle = 0; private burnt = 0; private king: boolean; private hold: number; opens = 0; private voice: number; private splash: string; private flee = 0; private sq = 0;
+  constructor(g: Game, king = false, public style: ToiletStyle = 'toilet') {
+    super(g, defOf(king ? 'king' : style), king ? 10 : 3); this.king = king; this.kind = king ? 'king' : 'toilet'; this.scale = king ? 1.55 : 1.12; this.radius = king ? 0.72 : 0.5; this.barY = king ? 2.55 : 1.95; this.shadow = king ? 0.8 : 0.5; this.hold = range(1.5, 3); this.voice = king ? 0.62 : { toilet: 1, gentleman: 0.88, swamp: 1.35, gladiator: 0.74 }[style]; this.splash = style === 'swamp' ? '#9dff4a' : '#8fd8ff'; if (style === 'gentleman') this.barY = 2.3; if (style === 'gladiator') { this.radius = 0.58; this.barY = 2.1; }
+    this.vol('head', [0, 0.11, -0.01], [0, 0.2, 0], king ? 0.18 : 0.185); this.vol('base', [0, 0.15, -0.06], [0, 0.42, -0.06], 0.26, true); if (style === 'gentleman') { this.vol('head', [0, 0.3, 0.01], [0, 0.44, 0.01], 0.11); this.vol('base', [-0.18, 1.2, 0.33], [0.18, 1.2, 0.33], 0.18, true); this.vol('base', [0, 0.4, 0.31], [0, 1.05, 0.31], 0.05, true); } else { this.vol('base', [-0.18, 0.74, 0.35], [0.18, 0.74, 0.35], 0.2, true); this.vol('base', [-0.18, 0.92, 0.35], [0.18, 0.92, 0.35], 0.14, true); } this.vol('base', [0, 0.02, -0.15], [0, 0.02, 0.2], 0.22, true);
     this.squeak = g.audio.loop('squeak', this.pos, 0); this.newGoal();
   }
   /** The head exists as a target only when it is well clear of the seat. */
@@ -133,7 +136,7 @@ export class Toilet extends Enemy {
       if (d < 0.35 && this.st < this.hold - 0.5) this.newGoal(); if (this.st > this.hold * fast && g.toiletTurn(this)) this.set('stop');
     } else {
       this.vel.multiplyScalar(Math.exp(-7 * dt)); this.face(p, S === 'fire' ? 0 : 5, dt);
-      if (S === 'stop') { this.rattle = 1; if (this.st > 0.55 * g.diff.slow) { this.set('peek'); this.opens++; g.audio.play('lid', this.pos, 1); g.audio.play('peek', this.pos, 0.9, this.king ? 0.6 : 1); this.g.fx.burst(this.headPos(_a), '#8fd8ff', 10, 1.6, 0.05, 0.5, 6); } }
+      if (S === 'stop') { this.rattle = 1; if (this.st > 0.55 * g.diff.slow) { this.set('peek'); this.opens++; g.audio.play('lid', this.pos, 1); g.audio.play('peek', this.pos, 0.9, this.voice); this.g.fx.burst(this.headPos(_a), this.splash, 10, 1.6, 0.05, 0.5, 6); } }
       else if (S === 'peek') { if (this.st > 0.35) { this.set('charge'); g.audio.play('charge', this.pos, 0.9, 1 / (g.diff.slow * fast)); } }
       else if (S === 'charge') { const T = 0.95 * g.diff.slow * fast; this.eye = clamp(this.st / T); if (this.st < T - 0.22) this.aim.copy(p).setY(p.y - 0.22); if (this.st > T) { this.set('fire'); this.did = false; g.audio.play('laser', this.pos, 1.1, this.king ? 0.75 : 1); this.headPos(this.from); this.aim.sub(this.from).normalize(); } }
       else if (S === 'fire') { this.fire(dt); if (this.st > 0.42) this.set('linger'); }
@@ -151,11 +154,11 @@ export class Toilet extends Enemy {
     if (!this.did && res.what !== 'none') { this.did = true; if (res.what === 'player') g.hurt((this.king ? 20 : 14) * g.diff.dmg, this.from, 'laser'); else g.blockedBeam(res.end); }
   }
   protected damage() { return 1; }
-  protected onHurt(h: Hit) { this.g.audio.play('ow', this.pos, 1.2, this.king ? 0.65 : range(0.95, 1.15)); this.g.fx.burst(h.point, '#ffe08a', 16, 3, 0.07, 0.5, 5); this.set('ouch'); this.flee = 2; this.knock.set(h.dir.x, 0, h.dir.z); }
+  protected onHurt(h: Hit) { this.g.audio.play('ow', this.pos, 1.2, this.voice * range(0.95, 1.1)); this.g.fx.burst(h.point, '#ffe08a', 16, 3, 0.07, 0.5, 5); this.set('ouch'); this.flee = 2; this.knock.set(h.dir.x, 0, h.dir.z); }
   hit(h: Hit): HitResult { if (this.alive && !h.vol.armor && this.state === 'ouch') return 'none'; return super.hit(h); }
   protected onClang(h: Hit) { this.rattle = 0.7; if (h.kind === 'blade' && this.state === 'go') this.knock.set(h.dir.x * 0.8, 0, h.dir.z * 0.8); }
   blocked() {}
-  protected deathSound() { this.g.audio.play('shatter', this.pos, 1.3, this.king ? 0.7 : 1); this.g.audio.play('ow', this.pos, 1.2, 0.7); this.g.fx.burst(this.pos.clone().setY(0.8), '#8fd8ff', 30, 4, 0.09, 0.9, 8); this.g.fx.puff(this.pos.clone().setY(0.5), '#ffffff', 12, 1.8, 0.5, 1); }
+  protected deathSound() { this.g.audio.play('shatter', this.pos, 1.3, this.king ? 0.7 : 1); this.g.audio.play('ow', this.pos, 1.2, this.voice * 0.7); this.g.fx.burst(this.pos.clone().setY(0.8), this.splash, 30, 4, 0.09, 0.9, 8); this.g.fx.puff(this.pos.clone().setY(0.5), '#ffffff', 12, 1.8, 0.5, 1); }
   die(d: Vector3) { this.rig.b.head.scale.setScalar(1); this.rig.b.neck.scale.setScalar(1); super.die(d); this.squeak.stop(); }
   protected cleanup() { this.squeak.stop(); }
   animate(dt: number) {
@@ -166,4 +169,4 @@ export class Toilet extends Enemy {
     this.rig.mat.glow.value = 1 + this.eye * 6; if (this.eye > 0.2 && this.state === 'charge') { for (const q of [-1, 1]) if (Math.random() < dt * 30) { _a.set(q * 0.056, 0.18, -0.17).applyMatrix4(b.head.matrixWorld); this.g.fx.burst(_a, RED, 1, 0.5, 0.09 * this.eye, 0.25, 0); } }
   }
 }
-export const spawnEnemy = (g: Game, t: EnemyType): Enemy => (t === 'brute' ? new Brute(g) : t === 'healer' ? new Healer(g) : t === 'sky' ? new SkyBeast(g) : t === 'toilet' ? new Toilet(g) : t === 'king' ? new Toilet(g, true) : t === 'dummy' ? new Dummy(g) : new Raider(g, t));
+export const spawnEnemy = (g: Game, t: EnemyType): Enemy => (t === 'brute' ? new Brute(g) : t === 'healer' ? new Healer(g) : t === 'sky' ? new SkyBeast(g) : t === 'toilet' || t === 'gentleman' || t === 'swamp' || t === 'gladiator' ? new Toilet(g, false, t) : t === 'king' ? new Toilet(g, true) : t === 'dummy' ? new Dummy(g) : new Raider(g, t));

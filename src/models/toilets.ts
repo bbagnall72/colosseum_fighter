@@ -1,8 +1,8 @@
 import { geo, PartOpts, RigDef } from '../core/kit';
-import { toiletDef } from '../models/creatures';
+import { toiletDef } from './creatures';
 import { TAU } from '../core/util';
 
-/* Design round: toilet options. Same bones as the toilet in the game, so any of them can be dropped in. */
+/* Toilets with their own arenas. They share the bones of the plain white one, so they all move and fight alike. */
 const PI = Math.PI, H = PI / 2;
 const brass = { metal: 0.92, rough: 0.28, ao: 0.15 }, iron = { metal: 0.85, rough: 0.55, ao: 0.2 }, china = { rough: 0.1, ao: 0.12, vary: 0.008 };
 const WHEELS = [['wFL', -1, -1], ['wFR', 1, -1], ['wBL', -1, 1], ['wBR', 1, 1]] as const;
@@ -14,8 +14,8 @@ const bowl = (d: RigDef, c: string, o: PartOpts, water: string) => d.add('base',
 const eyes = (d: RigDef, y = 0.18, r = 0.047) => { for (const s of [-1, 1]) d.add('head', geo.sphere(r, 16, 12), '#fff', { p: [s * 0.058, y, -0.122], rough: 0.12, ao: 0 }).add('head', geo.sphere(r * 0.47, 12, 8), '#ff2418', { p: [s * 0.056, y - 0.002, -0.122 - r * 0.77], s: [1, 1, 0.6], glow: 1.3, ao: 0 }); };
 const spokes = (d: RigDef, r: number, w: number, n: number, c: string, o: PartOpts, rim: string, ro: PartOpts, hub: string) => { for (const [b, x] of WHEELS) { d.add(b, geo.torus(r, w, 28, 8), rim, { r: [0, H, 0], ...ro }).add(b, geo.cyl(w * 2, w * 2, 0.07, 14), hub, { r: [0, 0, H], ...brass }); for (let i = 0; i < n; i++) { const a = (i / n) * TAU; d.add(b, geo.cyl(w * 0.45, w * 0.6, r, 6), c, { p: [0, Math.cos(a) * r / 2, Math.sin(a) * r / 2], r: [a, 0, 0], ...o }); } void x; } };
 
-/** B: a Victorian water closet and its furious gentleman. */
-function gentleman(): RigDef {
+/** A Victorian water closet and its furious gentleman. */
+export function gentleman(): RigDef {
   const d = bones(0.25, 0.26, -0.045), P = '#fdfaf0', blue = '#2f5fa8', wood = '#7a3f1d', skin = '#f3bd98', hair = '#5a3218';
   bowl(d, P, china, '#7cc4dc'); d.add('base', geo.box(0.24, 0.4, 0.2, 0.06, 4), P, { p: [0, 0.2, 0.2], ...china });
   for (const [y, r] of [[0.055, 0.2], [0.435, 0.272], [0.12, 0.147]]) d.add('base', geo.torus(r, 0.011, 40, 6), blue, { p: [0, y, -0.06], r: [H, 0, 0], s: [0.96, 1.19, 1], rough: 0.2, ao: 0 });
@@ -36,8 +36,8 @@ function gentleman(): RigDef {
   d.add('head', geo.box(0.07, 0.026, 0.03, 0.01), '#4a1010', { p: [0, 0.042, -0.126] }).add('jaw', geo.sphere(0.07, 14, 10), skin, { p: [0, -0.012, -0.075], s: [1, 0.6, 0.85] }); return d.done();
 }
 
-/** C: a grimy dungeon latrine with something green living in it. */
-function swamp(): RigDef {
+/** A grimy dungeon latrine with something green living in it. */
+export function swamp(): RigDef {
   const d = bones(0.23, 0.27, -0.06), P = '#c9c6a2', grime = '#6d7a3a', slime = '#8fe03a', skin = '#7fa844', dark = '#5b7d2e', po = { rough: 0.38, ao: 0.4, vary: 0.09 };
   bowl(d, P, po, '#7ec832'); d.add('base', geo.box(0.26, 0.42, 0.24, 0.05, 3), P, { p: [0, 0.21, 0.2], ...po }).add('base', geo.box(0.54, 0.44, 0.22, 0.035, 3), P, { p: [0.012, 0.75, 0.35], r: [0, 0, -0.06], ...po }).add('base', geo.box(0.58, 0.06, 0.26, 0.02, 2), '#b5b28c', { p: [-0.02, 1.0, 0.36], r: [0.03, 0.1, 0.07], ...po });
   // cracks, a missing chip, iron bands and drips
@@ -57,8 +57,8 @@ function swamp(): RigDef {
   for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.5, L = 0.04 + (i % 3) * 0.025; d.add('head', geo.capsule(0.016, L, 7), slime, { p: [Math.sin(a) * 0.167, 0.215 - L / 2, 0.01 + Math.cos(a) * 0.152], rough: 0.1, glow: 0.14, ao: 0 }); } return d.done();
 }
 
-/** D: a gladiator toilet in bronze armour on chariot wheels. */
-function gladiator(): RigDef {
+/** A gladiator toilet in bronze armour on chariot wheels. */
+export function gladiator(): RigDef {
   const d = bones(0.33, 0.24, 0.0), P = '#f7f3ea', B = '#b97c2e', B2 = '#e0ab4e', R = '#b3261c', skin = '#d99a6c';
   bowl(d, P, china, '#6db7d6'); d.add('base', geo.box(0.26, 0.42, 0.24, 0.06, 4), P, { p: [0, 0.21, 0.2], ...china }).add('base', geo.box(0.54, 0.44, 0.2, 0.04, 3), P, { p: [0, 0.75, 0.36], ...china });
   // overlapping scales round the bowl, like a gladiator's kilt
@@ -79,4 +79,5 @@ function gladiator(): RigDef {
   d.add('head', geo.box(0.1, 0.032, 0.03, 0.01), '#3a0f0a', { p: [0, 0.055, -0.139] }); for (let i = -2; i <= 2; i++) if (i !== 1) d.add('head', geo.box(0.016, 0.017, 0.012, 0.003), '#fff6e0', { p: [i * 0.019, 0.062, -0.155], ao: 0 }); d.add('jaw', geo.sphere(0.085, 14, 10), skin, { p: [0, -0.012, -0.068], s: [1.08, 0.65, 0.9] }).add('jaw', geo.sphere(0.06, 12, 8), '#2a1a10', { p: [0, -0.038, -0.098], s: [1.15, 0.7, 0.8], vary: 0.25 }); return d.done();
 }
 
+/** The options from the design sheet, for the gallery page. */
 export const TOILET_DESIGNS: Record<string, () => RigDef> = { a: () => toiletDef(), b: gentleman, c: swamp, d: gladiator };

@@ -14,7 +14,7 @@ async function boot() {
   const g = new Game(r); g.input.desk = new Desktop(r.domElement); (window as any).game = g;
   const size = () => { if (r.xr.isPresenting) return; r.setSize(innerWidth, innerHeight); g.cam.aspect = innerWidth / innerHeight; g.cam.updateProjectionMatrix(); }; addEventListener('resize', size); size();
   // Build and compile every creature now, so the first spawn of each does not stutter.
-  for (const k of ['club', 'sword', 'axe', 'brute', 'healer', 'sky', 'toilet', 'king'] as EnemyType[]) defOf(k); const warm = defOf('club').instance(); g.scene.add(warm.root); g.update(0.001); r.compile(g.scene, g.cam); g.scene.remove(warm.root); (window as any).warm = warm;
+  for (const k of ['club', 'sword', 'axe', 'brute', 'healer', 'sky', 'toilet', 'gentleman', 'swamp', 'gladiator', 'king'] as EnemyType[]) defOf(k); const warm = defOf('club').instance(); g.scene.add(warm.root); g.update(0.001); r.compile(g.scene, g.cam); g.scene.remove(warm.root); (window as any).warm = warm;
 
   let playing = false, last = 0, slow = 0, tier = 0;
   const frame = (t: number, f?: XRFrame) => {

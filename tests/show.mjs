@@ -1,7 +1,10 @@
 // Staged pictures for showing progress: node tests/show.mjs out.jpg
 import { open } from './lib.mjs'; import fs from 'fs'; import { createRequire } from 'module';
 const T = await open(5251), bot = fs.readFileSync('tests/bot.js', 'utf8');
-const scenes = [
+const T1 = (st) => `(g, V, add) => { const a = add('${st}', 0.35, 6.1); a.set('stop'); g.toiletTurn = () => true; `;
+const scenes = process.argv[3] === 'toilets' ? [
+  [0, T1('toilet') + "add('club', -1.6, 5); return 1.75; }", -0.1], [1, T1('gentleman') + "add('sky', -1.5, 4.6, 3.1); return 1.75; }", 0.02], [2, T1('swamp') + "add('healer', -1.7, 5); return 1.75; }", -0.08], [4, T1('gladiator') + "add('sword', -1.6, 5); return 1.75; }", -0.08],
+] : [
   [1, (g, V, add) => { add('sky', -1.7, 5, 3.0); add('sky', 1.5, 4.4, 3.5); add('sky', 0.2, 1, 4.0); add('sky', 3.4, 3, 2.7); return 1.6; }, 0.24],
   [2, (g, V, add) => { const h = add('healer', 1.1, 5.4), b = add('brute', -1.3, 5.2); b.hp = 60; b.think = () => { b.shown = 3; }; h.t = 1; return 1.5; }, -0.02],
   [3, (g, V, add) => { const a = add('toilet', -0.9, 6.3), b = add('toilet', 1.7, 5.4); a.set('stop'); b.think = () => {}; g.toiletTurn = () => true; return 2.42; }, -0.08],
