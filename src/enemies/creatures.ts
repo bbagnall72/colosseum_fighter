@@ -156,7 +156,7 @@ export class Toilet extends Enemy {
   headPos(out: Vector3) { return out.set(0, 0.15, 0).applyMatrix4(this.rig.b.head.matrixWorld); }
   private newGoal() { const a = this.g.frontAngle(range(-0.9, 0.9)), r = range(this.king ? 3.4 : 2.6, this.king ? 6 : 5.5), p = this.g.player.head; this.goal.set(p.x + Math.sin(a) * r, 0, p.z + Math.cos(a) * r); this.g.arena.collide(this.goal, this.radius + 0.3); }
   think(dt: number) {
-    const g = this.g, p = g.player.head, fast = this.king ? lerp(0.75, 1, this.hp / this.maxHp) : 1; this.squeak.set(this.pos, clamp(Math.hypot(this.vel.x, this.vel.z) / 1.4) * 0.34, 0.85 + 0.2 * Math.sin(this.t * 2)); this.rattle = damp(this.rattle, 0, 5, dt);
+    const g = this.g, p = g.player.head, fast = this.king ? lerp(0.75, 1, this.hp / this.maxHp) : 1; this.squeak.set(this.pos, clamp(Math.hypot(this.vel.x, this.vel.z) / 1.4) * 0.34, (this.king ? 0.75 : 1) * (0.97 + 0.08 * Math.sin(this.t * 2))); this.rattle = damp(this.rattle, 0, 5, dt);
     if (this.entering) { this.enter(dt, 1.8); return; }
     const S = this.state;
     if (S === 'go') { // roll about, then stop and pop open

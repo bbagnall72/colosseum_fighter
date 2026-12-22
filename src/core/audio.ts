@@ -1,7 +1,10 @@
 import { Vector3 } from 'three';
+import squeakUrl from '../assets/squeak.mp3?inline';
 import { clamp, rnd, TAU } from './util';
 
-/* All sound is synthesised at start-up into buffers, then played through 3D panners. */
+/* Sound is synthesised at start-up into buffers, then played through 3D panners. The wheel squeak is a recording; its synthesised twin plays until that is ready. */
+/** The seamless part of each recording, in seconds. */
+const LOOPS: Record<string, [number, number]> = { squeak: [0.15, 5.3375] };
 
 const SR = 32000;
 type Gen = (t: number, i: number) => number;
@@ -99,9 +102,12 @@ export class Audio3D {
       this.master = c.createGain(); this.master.gain.value = 0.8; this.master.connect(comp);
       this.sfx = c.createGain(); this.sfx.connect(this.master); this.mus = c.createGain(); this.mus.connect(this.master); this.volumes();
       for (const k of Object.keys(DEFS)) this.buf.set(k, this.render(DEFS[k]));
+      void this.recording('squeak', squeakUrl);
       const l = this.loopRaw('crowd', null, 0.12); this.crowdGain = l?.gain ?? null;
     } catch (e) { console.warn('No sound available', e); this.ctx = null; }
   }
+  readonly recorded = new Set<string>();
+  private async recording(name: string, url: string) { try { const b = atob(url.slice(url.indexOf(',') + 1)), d = Uint8Array.from(b, (c) => c.charCodeAt(0)); this.buf.set(name, await this.ctx!.decodeAudioData(d.buffer)); this.recorded.add(name); } catch (e) { console.warn('Recording not used', name, e); } }
   volumes() { if (!this.ctx) return; this.sfx.gain.value = this.sfxVol; this.mus.gain.value = this.musicVol * 0.5; }
   private render([dur, mk]: [number, () => Gen]) {
     const len = Math.floor(dur * SR), b = this.ctx!.createBuffer(1, len, SR), d = b.getChannelData(0), g = mk(); let peak = 0.001;
@@ -125,7 +131,7 @@ export class Audio3D {
   }
   private loopRaw(name: string, pos: Vector3 | null, vol: number): Loop | null {
     const c = this.ctx, b = this.buf.get(name); if (!c || !b) return null;
-    const src = c.createBufferSource(), gain = c.createGain(); src.buffer = b; src.loop = true; gain.gain.value = vol; src.connect(gain);
+    const src = c.createBufferSource(), gain = c.createGain(); src.buffer = b; src.loop = true; const part = this.recorded.has(name) ? LOOPS[name] : null; if (part) [src.loopStart, src.loopEnd] = part; gain.gain.value = vol; src.connect(gain);
     const pan = pos ? this.panner(pos) : null; if (pan) { gain.connect(pan); pan.connect(this.sfx); } else gain.connect(this.sfx); src.start(0, Math.random() * b.duration); return { src, gain, pan };
   }
   loop(name: Sfx, pos: Vector3, vol = 0): LoopHandle { return new LoopHandle(this, this.loopRaw(name, pos, vol)); }

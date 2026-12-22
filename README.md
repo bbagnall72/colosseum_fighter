@@ -22,6 +22,6 @@ npm run build      # type-check and build to dist/
 npm test           # needs Playwright; set PW to its path if it is not in this project
 ```
 
-Everything is made in code: models (`src/models`), textures and sound (`src/core`), and arenas (`src/arenas`). Enemy behaviour is in `src/enemies` and the waves are listed in `src/game/waves.ts`.
+Everything is made in code: models (`src/models`), textures and sound (`src/core`), and arenas (`src/arenas`). The one exception is the squeaky wheel, cut from [Tricycle wheel squeek](https://freesound.org/s/577320/) by TRP on Freesound (CC0). Enemy behaviour is in `src/enemies` and the waves are listed in `src/game/waves.ts`.
 
 `npm test` checks the game rules, has a robot play the whole game, and runs it through Meta's simulated Quest 3 (IWER).
