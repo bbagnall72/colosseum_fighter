@@ -25,7 +25,7 @@ export const WAVES: Wave[][] = [
   ],
   [
     { foes: ['axe', 'pilot', 'brute', 'stump', 'pilot', 'axe'], max: 5 },
-    { foes: ['gladiator', 'wasp', 'sword', 'gladiator', 'healer', 'puffer', 'sword', 'pilot'], max: 6 },
+    { foes: ['gladiator', 'wasp', 'sword', 'gladiator', 'healer', 'puffer', 'brute', 'pilot'], max: 6 },
     { foes: ['king', 'club', 'pilot', 'club', 'gladiator', 'sky', 'axe'], max: 4, hint: 'The Golden Throne has arrived!' },
   ],
 ];

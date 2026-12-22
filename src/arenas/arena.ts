@@ -63,6 +63,8 @@ let pmrem: PMREMGenerator | null = null; // kept, because making a new one compi
 const _m = new Matrix4(), _q = new Quaternion(), _s = v3(), _UP = v3(0, 1, 0);
 
 export class Arena {
+  /** Height of the top of the building. */
+  rim = 8;
   root = new Group(); obstacles: { x: number; z: number; r: number }[] = []; doors: Door[] = []; lamps: Vector3[] = []; sun: DirectionalLight; hemi: HemisphereLight; sky: Mesh; fog: FogExp2 | Fog; spinners: { o: Object3D; v: number; axis: 'x' | 'y' | 'z' }[] = [];
   cheer = 0.15; time = 0; private crowd: InstancedMesh | null = null; private crowdU = { t: { value: 0 }, c: { value: 0.2 } }; private ticks: ((dt: number) => void)[] = []; private own: { dispose(): void }[] = [];
   readonly wallH: number; private batch: Batch; private floorM: MeshStandardMaterial; private wallM: MeshStandardMaterial; private trimM: MeshStandardMaterial; private propM = charMaterial();
@@ -163,7 +165,7 @@ export class Arena {
       float ph=instanceMatrix[3].x*3.7+instanceMatrix[3].z*5.3; float hp=max(0.,sin(uT*(5.+fract(ph)*4.)+ph)); transformed.y+=hp*uC*.32; transformed.x+=sin(uT*1.6+ph)*.03*position.y; if(abs(position.x)>.13) transformed.y+=uC*.22*(position.y-.3)*(.6+.4*sin(uT*9.+ph));`); };
     const im = (this.crowd = new InstancedMesh(cg, cm, pts.length)), c = new Color(); pts.forEach(([a, r, y], i) => { const p = polar(a, r, y), s = 0.9 + rnd() * 0.25; _q.setFromAxisAngle(_UP, -a + Math.PI); im.setMatrixAt(i, _m.compose(p, _q, _s.set(s, s, s))); c.set(pick(T.crowd)).multiplyScalar(0.8 + rnd() * 0.35); im.setColorAt(i, c); }); im.frustumCulled = false; this.root.add(im); this.own.push(cg, cm);
     // skyline above the seats
-    const r = R + 0.7 + tiers * 0.95 + 0.2, y0 = H + tiers * 0.52, wallTop = T.id === 'bamboo' || T.id === 'mushroom';
+    const r = R + 0.7 + tiers * 0.95 + 0.2, y0 = H + tiers * 0.52, wallTop = T.id === 'bamboo' || T.id === 'mushroom'; this.rim = y0 + (wallTop ? 3.6 : 4.9);
     if (!wallTop) {
       const n = 32; b.add(this.wallM, ringWall(r + 0.9, r + 1.4, y0 - 0.5, y0 + 4.1, 0, TAU, 64, false), { ring: R }, '#9a8f8a', 0.3); b.add(this.trimM, ringWall(r - 0.3, r + 1.5, y0 + 3.3, y0 + 4.2, 0, TAU, 64, false), { ring: R }, T.trimColor, 0.3); b.add(this.trimM, ringUnder(r - 0.3, r + 1, y0 + 3.3), {}, '#a59a90', 0.3);
       for (let i = 0; i < n; i++) { const a = (i / n) * TAU, p = polar(a, r + 0.05); b.add(this.trimM, geo.cyl(0.26, 0.31, 3.8, 10), { p: [p.x, y0 + 1.5, p.z] }, T.trimColor, 0.3); const q = polar(a, r + 0.3); b.add(this.trimM, geo.box(0.8, 0.8, 0.7, 0), { p: [q.x, y0 + 4.5, q.z], r: [0, -a, 0] }, T.trimColor, 0.3); if (i % 4 === 0) this.flag(q.x, y0 + 4.8, q.z, i); }

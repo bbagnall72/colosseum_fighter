@@ -34,6 +34,7 @@ const _a = v3(), _b = v3(), _c = v3(), RED = new Color('#ff3a10');
 const lookOf = (k: RaiderKind | 'brute', look: string) => (look === 'a' ? defOf(k) : def(k + '-' + look, () => (k === 'brute' ? BRUTE_DESIGNS[look]() : FIGHTER_DESIGNS[look](k))));
 /** Builds every model the current looks need, so nothing is made during a fight. */
 export const buildModels = (l: Looks) => { for (const k of ALL_TYPES) defOf(k); for (const f of new Set(l.fighters.join(''))) for (const k of ['club', 'sword', 'axe'] as const) lookOf(k, f); for (const b of new Set(l.brutes.join(''))) lookOf('brute', b); };
+let bruteTurn = 0; const nextBrute = (letters = 'a') => letters[bruteTurn++ % letters.length];
 const oneOf = (letters: string | undefined) => (letters ? letters[Math.floor(rnd() * letters.length)] : 'a');
 
 /* ---------------- Ground fighters: walk in, circle, wind up, strike, recover ---------------- */
@@ -78,7 +79,7 @@ export class Raider extends Melee {
   }
 }
 export class Brute extends Melee {
-  kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', oneOf(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.05; this.reach = 1.75; this.dmg = 24; this.windup = 1.15; this.recover = 1.7; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
+  kind = 'brute'; constructor(g: Game) { super(g, lookOf('brute', nextBrute(g.looks.brutes[g.level])), 210 * g.diff.hp); this.speed = 1.05; this.reach = 1.75; this.dmg = 24; this.windup = 1.15; this.recover = 1.7; this.heavy = true; this.radius = 0.55; this.barY = 2.45; this.shadow = 0.72; this.ring = 3.3; this.scale = 1.02;
     this.vol('torso', [0, 0.1, 0], [0, 0.5, 0], 0.4); this.vol('head', [0, 0, -0.08], [0, 0, 0], 0.22); this.vol('hips', [0, -0.55, 0], [0, 0, 0], 0.27); this.vol('armR', [0, -0.35, 0], [0, 0, 0], 0.15); this.vol('armL', [0, -0.35, 0], [0, 0, 0], 0.15); }
   protected impact() { super.impact(); this.fwd(_a).multiplyScalar(1.35).add(this.pos); _a.y = 0.05; this.g.fx.puff(_a, this.g.arena.T.dust, 14, 2.2, 0.55, 0.9); this.g.audio.play('stomp', _a, 1.2); }
   protected deathSound() { this.g.audio.play('roar', this.pos, 1.1, 0.8); }
@@ -114,12 +115,19 @@ export class Healer extends Enemy {
 export class SkyBeast extends Enemy {
   kind = 'sky'; flying = true; private goal = v3(); private next = range(1.8, 3.6); private shots = 0; private loop: LoopHandle; private spin = 0; private kick = 0; private want = 0;
   constructor(g: Game, style: SkyStyle = 'sky') { super(g, defOf(style), 45 * g.diff.hp); this.barY = -0.75; this.shadow = 0.5; this.vol('body', [0, -0.12, 0], [0, 0.14, 0], 0.43); this.vol('screw', [0, 0.15, 0], [0, 0.7, 0], 0.3); if (style === 'wasp') { this.vol('body', [0, 0.03, -0.35], [0, 0.03, -0.3], 0.24); this.vol('tail', [0, -0.07, 0.15], [0, -0.17, 0.45], 0.2); } this.loop = g.audio.loop('whirr', this.pos, 0); this.pick(); }
+  private over = false;
+  /** Rises behind the stands, comes over the top of the wall and swoops down to its place. */
+  private flyIn(dt: number) {
+    const l = Math.hypot(this.pos.x, this.pos.z) || 1; if (!this.over) { const r = this.g.arena.R + 7.5; _a.set((this.pos.x / l) * r, this.g.arena.rim + 1.6, (this.pos.z / l) * r).sub(this.pos); if (_a.y < 0.5) this.over = true; } if (this.over) _a.subVectors(this.goal, this.pos);
+    const d = _a.length(); if (this.over && d < 1.5) { this.entering = false; this.set('fly'); return; } _a.multiplyScalar((this.over ? clamp(d * 1.3, 2.6, 9) : 7) / Math.max(d, 0.01));
+    const k = this.over ? 3 : 8; this.vel.x = damp(this.vel.x, _a.x, k, dt); this.vel.y = damp(this.vel.y, _a.y, k, dt); this.vel.z = damp(this.vel.z, _a.z, k, dt); this.face(this.g.player.head, 5, dt); this.loop.set(this.pos, 0.6, 1.1 + 0.12 * Math.sin(this.t * 3));
+  }
   /** Picks a new spot to hover, trying to stay where the player can see and shoot it. */
   private pick() { for (let i = 0; i < 6; i++) { this.choose(); if (!this.hidden()) return; } }
   private hidden() { const p = this.g.player.head, dx = this.goal.x - p.x, dz = this.goal.z - p.z, l = Math.hypot(dx, dz) || 1; return this.g.arena.obstacles.some((o) => { const t = clamp(((o.x - p.x) * dx + (o.z - p.z) * dz) / (l * l)); return t > 0 && t < 1 && Math.hypot(p.x + dx * t - o.x, p.z + dz * t - o.z) < o.r + 0.5; }); }
   private choose() { const a = this.g.frontAngle(range(-1, 1)), r = range(5.5, 8.5), p = this.g.player.head; this.goal.set(p.x + Math.sin(a) * r, range(3.1, 4.9), p.z + Math.cos(a) * r); const l = Math.hypot(this.goal.x, this.goal.z), R = this.g.arena.R - 1.2; if (l > R) { this.goal.x *= R / l; this.goal.z *= R / l; } for (const e of this.g.enemies) if (e !== this && e instanceof SkyBeast && e.alive && e.goal.distanceTo(this.goal) < 2) this.goal.y = this.goal.y > 4 ? this.goal.y - 1.4 : this.goal.y + 1.3; this.want = range(3, 6); }
   think(dt: number) {
-    const g = this.g, p = g.player.head; this.entering = false; this.want -= dt; if (this.want < 0 && this.state !== 'aim') this.pick();
+    if (this.entering) return this.flyIn(dt); const g = this.g, p = g.player.head; this.want -= dt; if (this.want < 0 && this.state !== 'aim') this.pick();
     _a.subVectors(this.goal, this.pos); const d = _a.length(); _a.multiplyScalar(Math.min(2.6, d * 1.1) / Math.max(d, 0.01)); _a.y += Math.sin(this.t * 2.1) * 0.25; if (this.stagger > 0) _a.multiplyScalar(-0.2);
     this.vel.x = damp(this.vel.x, _a.x, 2.2, dt); this.vel.y = damp(this.vel.y, _a.y, 2.2, dt); this.vel.z = damp(this.vel.z, _a.z, 2.2, dt); this.face(p, 3.5, dt); this.kick = damp(this.kick, 0, 9, dt);
     this.next -= dt; if (this.state !== 'aim' && this.next < 0 && d < 3.5 && this.stagger <= 0) { this.set('aim'); this.shots = 2 + Math.floor(rnd() * 2); g.audio.play('draw', this.pos, 0.7, 1.6); }

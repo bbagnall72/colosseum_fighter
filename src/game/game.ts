@@ -15,24 +15,27 @@ import { arrowGeometry } from '../models/weapons';
 import { LOOKS } from '../arenas/looks';
 import { LOOKS_IN_USE } from './looks';
 import { Player } from '../player/player';
+import { gearName, Rack, SETS } from './rack';
 import { Shots } from './shots';
 import { Banner, Button, Hud, Panel } from './ui';
 import { WAVES } from './waves';
 
 export type Phase = 'hub' | 'ready' | 'fight' | 'rest' | 'reward' | 'cleared' | 'dead';
 const DIFFS = [{ dmg: 0.55, slow: 1.35, hp: 0.8, heal: 0.6, tokens: 1 }, { dmg: 1, slow: 1, hp: 1, heal: 1, tokens: 1 }, { dmg: 1.4, slow: 0.8, hp: 1.25, heal: 1.4, tokens: 2 }];
+/** The shield, the bow, or the letter of a weapon set. */
+type Prize = 'shield' | 'bow' | 'b' | 'c' | 'd';
 const _a = v3(), _b = v3(), _c = v3();
 
 export class Game {
   scene = new Scene(); cam = new PerspectiveCamera(75, 1, 0.05, 500); input = new Input(); audio = new Audio3D(); fx = new Fx(); veil: Veil; save: Save = load(); looks = LOOKS_IN_USE; player: Player; shots: Shots; arena!: Arena; enemies: Enemy[] = [];
   phase: Phase = 'hub'; level = -1; wave = 0; pt = 0; time = 0; paused = false; private queue: EnemyType[] = []; private spawnT = 0; private gateI = 0; private tokens = new Set<Enemy>(); private frontYaw = 0; private env: { texture: Texture; dispose(): void } | null = null;
-  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private prize: { root: Group; item: Object3D; kind: 'shield' | 'bow'; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0 };
+  hud = new Hud(); banner = new Banner(); menu: Panel; private board: Panel; private rack = new Rack(); private prize: { root: Group; item: Object3D; kind: Prize; y: number } | null = null; private fade = 1; private fadeTo = 0; private then: (() => void) | null = null; stats = { swings: 0, arrows: 0, arrowHits: 0, blocks: 0, clangs: 0, kills: 0, hurt: 0, deaths: 0 };
   /** Set when a session ends, so the page can show the start screen again. */
   onQuit: () => void = () => {};
   constructor(public renderer: WebGLRenderer) {
     this.veil = new Veil(this.cam); this.scene.add(this.fx.root); this.player = new Player(this, this.cam, prop([arrowGeometry()].map((g) => g), charMaterial())); this.player.equip(this.save.gear); this.shots = new Shots(this, this.scene);
-    this.menu = new Panel(() => ({ title: 'Paused', buttons: [{ label: 'Keep fighting', wide: true, act: () => this.pause(false) }, ...(this.level >= 0 ? [{ label: 'Restart this arena', act: () => { this.pause(false); this.go(() => this.loadArena(this.level)); } }, { label: 'Back to the hall', act: () => { this.pause(false); this.go(() => this.loadHub()); } }] : []), ...this.settings()] }));
-    this.board = new Panel(() => ({ title: 'Settings', buttons: this.settings(true) })); this.menu.root.visible = false; this.scene.add(this.menu.root, this.menu.dot, this.menu.ray, this.board.root, this.board.dot, this.board.ray, this.hud.b.mesh, this.banner.b.mesh);
+    this.menu = new Panel(() => ({ title: 'Paused', buttons: [{ label: 'Keep fighting', wide: true, act: () => this.pause(false) }, ...(this.level >= 0 ? [{ label: 'Restart this arena', act: () => { this.pause(false); this.go(() => this.loadArena(this.level)); } }, { label: 'Back to the hall', act: () => { this.pause(false); this.go(() => this.loadHub()); } }, ...(this.save.won.length > 1 ? [{ label: 'Weapons: ' + gearName(this.save.gear), wide: true, act: () => { const w = this.save.won; this.wear(w[(w.indexOf(this.save.gear.sword) + 1) % w.length]); } }] : [])] : []), ...this.settings()] }));
+    this.board = new Panel(() => ({ title: 'Settings', buttons: this.settings(true) })); this.menu.root.visible = false; this.rack.root.position.set(0, 0, 6.35); this.scene.add(this.rack.root, this.menu.root, this.menu.dot, this.menu.ray, this.board.root, this.board.dot, this.board.ray, this.hud.b.mesh, this.banner.b.mesh);
     this.audio.musicVol = this.save.settings.music; this.loadHub(true);
   }
   get diff() { return DIFFS[this.save.settings.difficulty]; }
@@ -43,7 +46,7 @@ export class Game {
       { label: 'Sword hand: ' + (s.left ? 'Left' : 'Right'), act: () => { s.left = !s.left; up(); } }, { label: 'Sword tilt: ' + ['Upright', 'Middle', 'Forward'][s.swordTilt], act: () => { s.swordTilt = (s.swordTilt + 1) % 3; up(); } },
       { label: 'Shield: ' + (s.shieldArm ? 'On forearm' : 'In fist'), act: () => { s.shieldArm = !s.shieldArm; up(); } }, { label: 'Playing: ' + (s.seated ? 'Seated' : 'Standing'), act: () => { s.seated = !s.seated; up(); } },
       { label: 'Music: ' + (s.music === 0 ? 'Off' : s.music < 0.7 ? 'Low' : 'High'), act: () => { s.music = s.music === 0 ? 0.5 : s.music < 0.7 ? 1 : 0; this.audio.musicVol = s.music; this.audio.volumes(); up(); } } ];
-    if (full) b.push({ label: 'Start over', act: () => { const set = this.save.settings; this.save = fresh(); this.save.settings = set; this.player.equip(this.save.gear); this.player.mode = 'melee'; up(); this.banner.show('Fresh start', 'You have only your sword.', this.player.head, this.player.yaw); } }); return b;
+    if (full) b.push({ label: 'Start over', act: () => { const set = this.save.settings; this.save = fresh(); this.save.settings = set; this.player.equip(this.save.gear); this.player.mode = 'melee'; up(); this.rack.refresh(this.save); this.banner.show('Fresh start', 'You have only your sword.', this.player.head, this.player.yaw); } }); return b;
   }
 
   /* ---- Moving between places ---- */
@@ -58,12 +61,12 @@ export class Game {
   }
   loadHub(first = false) {
     this.swap(makeHub()); this.level = -1; this.set('hub'); this.player.hp = 100; this.player.place(0, 3.4, 0); this.audio.intensity = 0; this.audio.crowd(0.03);
-    const d = new Dummy(this); d.place(v3(-4.4, 0, 2.6), -Math.PI / 2); this.enemies.push(d); const b = this.board.root; b.visible = true; b.position.set(4.9, 1.45, 2.2); b.rotation.y = -Math.PI / 2 - 0.1; this.board.redraw(); if (!first) store(this.save);
-    this.greet = this.save.beaten ? 'You are the champion!' : 'Walk into a doorway to choose an arena'; this.greeted = false;
+    const d = new Dummy(this); d.place(v3(-4.4, 0, 2.6), -Math.PI / 2); this.enemies.push(d); const b = this.board.root; b.visible = true; b.position.set(4.9, 1.45, 2.2); b.rotation.y = -Math.PI / 2 - 0.1; this.board.redraw(); this.rack.root.visible = true; this.rack.refresh(this.save); for (const x of [-1.6, -0.55, 0.55, 1.6]) this.arena.obstacles.push({ x, z: 6.65, r: 0.55 }); if (!first) store(this.save);
+    this.greet = this.save.beaten ? 'You are the champion!' : 'Walk into a doorway to choose an arena'; if (this.save.won.length > 1) this.greet += '\nYour weapons are on the wall behind you'; this.greeted = false;
   }
   private greet = ''; private greeted = false;
   loadArena(i: number, wave = 0) {
-    const ls = this.looks.arenas[i], id = THEMES[i].id; if (this.level !== i) this.save.visits[i]++; /* trying again keeps the same look */ const look = ls[(this.save.visits[i] - 1) % ls.length]; this.swap(makeArena(i, look === 'a' ? undefined : LOOKS[id][look.charCodeAt(0) - 98])); this.board.root.visible = false; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
+    const ls = this.looks.arenas[i], id = THEMES[i].id; if (this.level !== i) this.save.visits[i]++; /* trying again keeps the same look */ const look = ls[(this.save.visits[i] - 1) % ls.length]; this.swap(makeArena(i, look === 'a' ? undefined : LOOKS[id][look.charCodeAt(0) - 98])); this.board.root.visible = this.rack.root.visible = false; this.board.hidePointer(); this.level = i; this.wave = wave; this.player.hp = 100; this.player.place(0, this.arena.R - 3, 0); this.frontYaw = 0;
     if (i > 0 && !this.save.shield) this.save.shield = true; if (i > 0 && !this.save.bow) this.save.bow = true; if (i === 0 && wave === 0 && !this.save.bow) this.player.mode = 'melee';
     this.save.best = Math.max(this.save.best, i); store(this.save); this.audio.crowd(0.12); this.set('ready');
   }
@@ -102,33 +105,40 @@ export class Game {
 
   /* ---- Waves ---- */
   private startWave() { const w = WAVES[this.level][this.wave]; this.queue = [...w.foes]; this.spawnT = 1.2; this.set('fight'); for (const g of this.arena.gates()) g.target = 1; this.audio.play('horn', null, 0.8); this.audio.play('door', this.arena.gates()[0].pos, 0.6, 1.5); this.banner.show(`Wave ${this.wave + 1}`, w.hint ?? '', this.player.head, this.player.yaw, w.hint ? 5 : 2.6); this.audio.intensity = 1; }
-  private spawn(t: EnemyType) { const e = spawnEnemy(this, t); if (e.flying) { const a = this.frontAngle(range(-0.8, 0.8)); e.place(v3(Math.sin(a) * 9, 10, Math.cos(a) * 9), a); } else { const gs = this.arena.gates(), g = gs[this.gateI++ % gs.length]; e.place(v3(g.dir.x * (this.arena.R + 2.4), 0, g.dir.z * (this.arena.R + 2.4)), Math.atan2(g.dir.x, g.dir.z)); } this.enemies.push(e); if (t === 'king') { this.audio.play('horn', e.pos, 1.2, 0.7); } return e; }
+  private spawn(t: EnemyType) { const e = spawnEnemy(this, t); if (e.flying) { const a = this.frontAngle(range(-0.8, 0.8)); const r = this.arena.R + 12; e.place(v3(Math.sin(a) * r, 5, Math.cos(a) * r), a); } else { const gs = this.arena.gates(), g = gs[this.gateI++ % gs.length]; e.place(v3(g.dir.x * (this.arena.R + 2.4), 0, g.dir.z * (this.arena.R + 2.4)), Math.atan2(g.dir.x, g.dir.z)); } this.enemies.push(e); if (t === 'king') { this.audio.play('horn', e.pos, 1.2, 0.7); } return e; }
   get foesLeft() { return this.queue.length + this.enemies.filter((e) => e.alive && e.counts).length; }
-  private offer(kind: 'shield' | 'bow') {
-    const root = new Group(), p = this.player, item = kind === 'shield' ? WEAPON_SETS[this.save.gear.shield].shield() : WEAPON_SETS[this.save.gear.bow].bow().root, ped = prop([part(geo.cyl(0.24, 0.3, 0.12, 20), '#e8cfa6', { p: [0, 0.94, 0] }), part(geo.cyl(0.17, 0.2, 0.84, 16), '#d9bd90', { p: [0, 0.48, 0] }), part(geo.cyl(0.3, 0.34, 0.12, 20), '#e8cfa6', { p: [0, 0.06, 0] }), part(geo.torus(0.25, 0.02, 24, 6), '#e0b04a', { p: [0, 0.99, 0], r: [Math.PI / 2, 0, 0], metal: 0.9, rough: 0.3 })]);
+  /** Puts a whole weapon set in the player's hands. */
+  private wear(set: string) { this.save.gear = { sword: set, shield: set, bow: set }; this.player.equip(this.save.gear); store(this.save); }
+  private offer(kind: Prize) {
+    const root = new Group(), p = this.player, item = kind === 'shield' ? WEAPON_SETS[this.save.gear.shield].shield() : kind === 'bow' ? WEAPON_SETS[this.save.gear.bow].bow().root : this.setPrize(kind), ped = prop([part(geo.cyl(0.24, 0.3, 0.12, 20), '#e8cfa6', { p: [0, 0.94, 0] }), part(geo.cyl(0.17, 0.2, 0.84, 16), '#d9bd90', { p: [0, 0.48, 0] }), part(geo.cyl(0.3, 0.34, 0.12, 20), '#e8cfa6', { p: [0, 0.06, 0] }), part(geo.torus(0.25, 0.02, 24, 6), '#e0b04a', { p: [0, 0.99, 0], r: [Math.PI / 2, 0, 0], metal: 0.9, rough: 0.3 })]);
     item.position.y = 1.4; root.add(ped, item); _a.set(p.head.x - Math.sin(p.yaw) * 1.7, 0, p.head.z - Math.cos(p.yaw) * 1.7); this.arena.collide(_a, 0.6); root.position.copy(_a).setY(-1.9); this.scene.add(root); this.prize = { root, item, kind, y: -1.9 }; this.set('reward'); this.audio.play('door', _a, 0.6, 1.4);
-    this.banner.show(kind === 'shield' ? 'A shield!' : 'A bow!', 'Reach out and take it', p.head, p.yaw, 6);
+    this.banner.show(kind === 'shield' ? 'A shield!' : kind === 'bow' ? 'A bow!' : SETS.find((s) => s.id === kind)!.name + ' weapons!', 'Reach out and take it', p.head, p.yaw, 6);
   }
-  private takePrize() { const z = this.prize!; this.save[z.kind] = true; store(this.save); this.audio.play('pickup', null, 1); this.fx.burst(z.root.position.clone().setY(1.4), '#ffe27a', 40, 3, 0.08, 0.9, 2); for (const h of [this.player.hands.main, this.player.hands.off]) h.pulse(0.8, 200); z.root.removeFromParent(); this.prize = null; const btn = this.input.mode === 'desktop' ? 'Press Q' : 'Press A or X';
-    this.banner.show(z.kind === 'shield' ? 'Shield ready' : 'Bow ready', z.kind === 'shield' ? 'Hold it toward an attacker to block' : `${btn} to switch between sword and bow`, this.player.head, this.player.yaw, 4.5); this.afterReward(); }
-  private afterReward() { if (this.wave >= 2) this.clear(); else { this.wave++; this.set('rest'); } }
-  private clear() {
-    this.set('cleared'); this.audio.intensity = 0; this.audio.play('victory', null, 0.9); this.arena.cheer = 1; const x = this.arena.exit()!; x.target = 1; this.audio.play('door', x.pos, 1); const last = this.level >= THEMES.length - 1; if (last) this.save.beaten = true; store(this.save); this.save.best = Math.max(this.save.best, Math.min(this.level + 1, THEMES.length - 1));
-    this.banner.show(last ? 'Champion!' : 'Arena cleared!', last ? 'You beat every arena. Walk through\nthe doors to return to the hall.' : `Walk through the doors to the\n${THEMES[this.level + 1].name}`, this.player.head, this.player.yaw, 7);
+  private setPrize(set: string) { const g = new Group(), W = WEAPON_SETS[set], s = W.sword(), h = W.shield(); s.rotation.x = Math.PI / 2; s.position.set(0, -0.3, 0.09); h.position.z = -0.02; g.add(h, s); return g; }
+  private takePrize() { const z = this.prize!, set = z.kind !== 'shield' && z.kind !== 'bow' ? SETS.find((s) => s.id === z.kind)! : null; if (z.kind === 'shield' || z.kind === 'bow') this.save[z.kind] = true; else { this.save.won += z.kind; this.wear(z.kind); } store(this.save); this.audio.play('pickup', null, 1); this.fx.burst(z.root.position.clone().setY(1.4), '#ffe27a', 40, 3, 0.08, 0.9, 2); for (const h of [this.player.hands.main, this.player.hands.off]) h.pulse(0.8, 200); z.root.removeFromParent(); this.prize = null; const btn = this.input.mode === 'desktop' ? 'Press Q' : 'Press A or X';
+    if (set) this.banner.show(set.name + ' weapons', 'Sword, shield and bow are yours.\nSwap weapons in the hall or the menu', this.player.head, this.player.yaw, 4.5); else this.banner.show(z.kind === 'shield' ? 'Shield ready' : 'Bow ready', z.kind === 'shield' ? 'Hold it toward an attacker to block' : `${btn} to switch between sword and bow`, this.player.head, this.player.yaw, 4.5); this.afterReward(); }
+  private afterReward() { if (this.wave >= 2) this.clear(4.5); else { this.wave++; this.set('rest'); } }
+  /** `wait` keeps the message about a new weapon up before the next one. */
+  private clearAt = 0;
+  private clear(wait = 0) {
+    this.set('cleared'); this.clearAt = wait; this.audio.intensity = 0; this.audio.play('victory', null, 0.9); this.arena.cheer = 1; const x = this.arena.exit()!; x.target = 1; this.audio.play('door', x.pos, 1); const last = this.level >= THEMES.length - 1; if (last) this.save.beaten = true; this.save.best = Math.max(this.save.best, Math.min(this.level + 1, THEMES.length - 1)); store(this.save); if (!wait) this.clearedSign();
+  }
+  private clearedSign() {
+    const last = this.level >= THEMES.length - 1; this.banner.show(last ? 'Champion!' : 'Arena cleared!', last ? 'You beat every arena. Walk through\nthe doors to return to the hall.' : `Walk through the doors to the\n${THEMES[this.level + 1].name}`, this.player.head, this.player.yaw, 7);
   }
   private flow(dt: number) {
     this.pt += dt; const p = this.player;
     switch (this.phase) {
-      case 'hub': if (!this.greeted && this.fade < 0.1) { this.greeted = true; this.banner.show('Colosseum Fighter', this.greet + (this.input.mode === 'desktop' ? '' : '\nLeft stick walks, right stick turns'), p.head, p.yaw, 7); } break;
+      case 'hub': if (!this.greeted && this.fade < 0.1) { this.greeted = true; this.banner.show('Colosseum Fighter', this.greet + (this.input.mode === 'desktop' || this.save.won.length > 1 ? '' : '\nLeft stick walks, right stick turns'), p.head, p.yaw, 7); } break;
       case 'ready': if (this.pt > 0.8 && this.pt - dt <= 0.8) this.banner.show(this.arena.T.name, this.arena.T.blurb, p.head, p.yaw, 2.6); if (this.pt > 3.8) this.startWave(); break;
       case 'fight': {
         const w = WAVES[this.level][this.wave], alive = this.enemies.filter((e) => e.alive && e.counts).length; this.spawnT -= dt; if (this.queue.length && alive < w.max && this.spawnT <= 0) { this.spawn(this.queue.shift()!); this.spawnT = alive < 1 ? 0.9 : range(1.4, 2.6); }
         if (!this.queue.length && !this.enemies.some((e) => e.entering && e.alive)) for (const g of this.arena.gates()) g.target = 0;
-        if (this.foesLeft === 0) { p.hp = Math.min(100, p.hp + 40); this.arena.cheer = 1; this.audio.play('cheer', null, 0.7); this.audio.intensity = 0.2; for (const g of this.arena.gates()) g.target = 0; const r = w.reward; if (r && !this.save[r]) this.offer(r); else if (this.wave >= 2) this.clear(); else { this.wave++; this.set('rest'); this.banner.show('Wave cleared!', this.wave === 2 ? 'One more wave' : 'Catch your breath', p.head, p.yaw, 2.6); } } break; }
+        if (this.foesLeft === 0) { p.hp = Math.min(100, p.hp + 40); this.arena.cheer = 1; this.audio.play('cheer', null, 0.7); this.audio.intensity = 0.2; for (const g of this.arena.gates()) g.target = 0; const r = w.reward; if (r && !this.save[r]) this.offer(r); else if (this.wave >= 2) { const s = SETS.find((x) => x.from === this.level); if (s && !this.save.won.includes(s.id)) this.offer(s.id as Prize); else this.clear(); } else { this.wave++; this.set('rest'); this.banner.show('Wave cleared!', this.wave === 2 ? 'One more wave' : 'Catch your breath', p.head, p.yaw, 2.6); } } break; }
       case 'rest': if (this.pt > 5) this.startWave(); break;
       case 'reward': { const z = this.prize!; z.y = damp(z.y, 0, 2.2, dt); z.root.position.y = z.y; z.item.rotation.y += dt * 1.4; z.item.position.y = 1.4 + Math.sin(this.time * 2) * 0.04; if (rnd() < dt * 12) this.fx.mote(_a.copy(z.root.position).add(_b.set(range(-0.3, 0.3), 1.1, range(-0.3, 0.3))), _c.set(0, 0.6, 0), '#ffe27a', 0.05, 1.2); if (z.y > -0.35) { _a.copy(z.root.position).setY(1.4 + z.y); if (Math.min(_a.distanceTo(p.main.pos), _a.distanceTo(p.off.pos)) < 0.38 || Math.hypot(p.head.x - _a.x, p.head.z - _a.z) < 0.75) this.takePrize(); } break; }
       case 'dead': if (this.pt > 2.6 && !this.then) this.go(() => this.loadArena(this.level, this.wave)); break;
-      case 'cleared': break;
+      case 'cleared': if (this.clearAt && this.pt > this.clearAt) { this.clearAt = 0; this.clearedSign(); } break;
     }
     if ((this.phase === 'hub' || this.phase === 'cleared') && !this.then) { const d = this.arena.inDoorway(p.head); if (d) { this.audio.play('pickup', null, 0.5, 0.8); const n = d.kind === 'portal' ? d.theme : this.level + 1; this.go(() => (n < THEMES.length ? this.loadArena(n) : this.loadHub())); } }
   }
@@ -139,7 +149,7 @@ export class Game {
     this.time += dt; const p = this.player, I = this.input; I.update(dt, frame, ref, { leftHanded: this.save.settings.left, bow: p.mode === 'bow', menu: this.paused || (this.phase === 'hub' && this.lookingAtBoard()) });
     this.fade = clamp(this.fade + clamp(this.fadeTo - this.fade, -dt * 2.4, dt * 2.4)); if (this.then && this.fade >= 1) { const f = this.then; f(); this.then = null; this.fadeTo = 0; }
     if (I.left.bDown || I.right.bDown) this.pause(!this.paused); if (!this.paused) p.move(dt); else p.toWorld(0); const live = !this.paused && !this.then; this.fx.begin();
-    let ui = false; const aim = p.main.aimPos, st = I.mode === 'desktop' ? _c.copy(p.main.aimPos).setY(p.main.aimPos.y - 0.15) : aim; if (this.paused) ui = this.menu.point(aim, p.main.aimDir, p.hands.main.trigDown, st); else if (this.phase === 'hub') ui = this.board.point(aim, p.main.aimDir, p.hands.main.trigDown, st);
+    let ui = false; const aim = p.main.aimPos, st = I.mode === 'desktop' ? _c.copy(p.main.aimPos).setY(p.main.aimPos.y - 0.15) : aim; if (this.paused) ui = this.menu.point(aim, p.main.aimDir, p.hands.main.trigDown, st); else if (this.phase === 'hub') { ui = this.board.point(aim, p.main.aimDir, p.hands.main.trigDown, st); if (!ui) { const r = this.rack.point(aim, p.main.aimDir, p.hands.main.trigDown, dt); ui = r.on; if (r.pick) this.choose(r.pick.kind, r.pick.set, r.open); } }
     p.update(dt, live && !ui); if (this.paused) dt = 0;
     if (dt > 0) {
       this.frontYaw = turnTo(this.frontYaw, p.yaw, dt * 0.9); for (const e of this.enemies) e.update(dt); this.separate(); for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].gone) this.enemies.splice(i, 1); this.shots.update(dt); if (!this.then) this.flow(dt);
@@ -147,6 +157,10 @@ export class Game {
     this.arena.update(dt); this.banner.update(dt); this.overlays(dt); this.fx.end(dt, p.head); this.audio.crowd(this.level < 0 ? 0.03 : 0.08 + this.arena.cheer * 0.22); this.audio.tickMusic();
     _a.set(0, 0, -1).applyQuaternion(p.headQuat); _b.set(0, 1, 0).applyQuaternion(p.headQuat); this.audio.listener(p.head, _a, _b); this.arena.sky.position.set(p.head.x, 0, p.head.z);
     this.veil.set(this.fade, p.tunnel, p.hurtFlash * 0.8, this.phase === 'dead' ? 1 : p.hp < 30 && this.level >= 0 ? 0.35 + 0.15 * Math.sin(this.time * 5) : 0);
+  }
+  private choose(kind: 'sword' | 'shield' | 'bow', set: string, open: boolean) {
+    if (!open) { this.audio.play('clang', null, 0.4, 0.7); return; }
+    this.save.gear[kind] = set; this.player.equip(this.save.gear); this.player.mode = kind === 'bow' ? 'bow' : 'melee'; store(this.save); this.rack.refresh(this.save); this.audio.play('pickup', null, 0.8); this.player.hands.main.pulse(0.6, 80);
   }
   private lookingAtBoard() { return this.board.dot.visible; }
   private separate() { const E = this.enemies; for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) { const a = E[i], b = E[j]; if (!a.alive || !b.alive || a.flying !== b.flying || a.entering !== b.entering) continue; const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, dy = a.flying ? b.pos.y - a.pos.y : 0, d = Math.hypot(dx, dy, dz) || 0.01, m = a.flying ? 1.7 : a.radius + b.radius + 0.25; if (d < m) { const k = ((m - d) / d) * 0.12; a.pos.x -= dx * k; a.pos.z -= dz * k; b.pos.x += dx * k; b.pos.z += dz * k; } } }

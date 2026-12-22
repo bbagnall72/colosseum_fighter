@@ -84,8 +84,10 @@ export function makeGlove(side: 1 | -1): Mesh {
   const L = '#7c4a26', gs = [part(geo.box(0.045, 0.085, 0.09, 0.02), L, { p: [0.012 * side, 0.02, 0], rough: 0.85 })];
   for (let i = 0; i < 4; i++) gs.push(part(geo.capsule(0.0125, 0.03, 8), '#8d5830', { p: [-0.022 * side, -0.022, -0.033 + i * 0.022], r: [0, 0, 0.5 * side], rough: 0.85 }));
   gs.push(part(geo.capsule(0.013, 0.035, 8), '#8d5830', { p: [-0.018 * side, 0.0, -0.053], r: [0.5, 0, 0.6 * side], rough: 0.85 }));
-  // bracer: a short forearm that leads back toward the elbow
-  const up = Math.PI, x = 0.01 * side; gs.push(part(geo.lathe([[0.001, 0], [0.03, 0], [0.036, 0.05], [0.042, 0.15], [0.036, 0.2], [0.001, 0.21]], 14), '#6b3d20', { p: [x, 0.055, 0.008], rough: 0.85 }));
-  for (const y of [0.09, 0.15, 0.21]) gs.push(part(geo.torus(0.038 + (y - 0.09) * 0.05, 0.0045, 16, 6), '#c99a3e', { p: [x, y, 0.008], r: [up / 2, 0, 0], metal: 0.85, rough: 0.35 }));
-  return prop(gs);
+  // the forearm is its own part: the player turns it so that it leads back toward the elbow
+  const arm = [part(geo.sphere(0.031, 14, 10), L, { rough: 0.85 })], x = 0; arm.push(part(geo.lathe([[0.001, 0], [0.03, 0], [0.036, 0.05], [0.042, 0.15], [0.036, 0.2], [0.001, 0.21]], 14), '#6b3d20', { p: [x, 0.012, 0], rough: 0.85 }));
+  for (const y of [0.05, 0.11, 0.17]) arm.push(part(geo.torus(0.038 + (y - 0.05) * 0.05, 0.0045, 16, 6), '#c99a3e', { p: [x, y, 0], r: [Math.PI / 2, 0, 0], metal: 0.85, rough: 0.35 }));
+  const hand = prop(gs), fore = prop(arm); fore.position.set(0.01 * side, 0.058, 0.01); fore.quaternion.setFromUnitVectors(v3(0, 1, 0), WRIST); hand.add(fore); return hand;
 }
+/** Where a relaxed forearm leaves the hand, seen from a controller's grip. */
+export const WRIST = v3(0, 0.75, 0.66).normalize();

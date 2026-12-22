@@ -5,7 +5,7 @@ import type { Game } from '../game/game';
 import { Hand } from '../core/input';
 import { clamp, damp, lookQuat, segSeg, UP, v3 } from '../core/util';
 import { Enemy, Volume } from '../enemies/base';
-import { BLADE_END, BLADE_START, Bow, BOW_REST, makeGlove, makeShield, makeSword } from '../models/weapons';
+import { BLADE_END, BLADE_START, Bow, BOW_REST, makeGlove, makeShield, makeSword, WRIST } from '../models/weapons';
 
 const _v = v3(), _w = v3(), _q = new Quaternion(), _p = v3(), _c1 = v3(), _c2 = v3(), _a = v3(), _b = v3();
 interface WHand { pos: Vector3; quat: Quaternion; aimPos: Vector3; aimDir: Vector3; }
@@ -49,11 +49,17 @@ export class Player {
 
   toggle() { const g = this.g; if (!g.save.bow) return; this.mode = this.mode === 'melee' ? 'bow' : 'melee'; this.drawing = false; g.audio.play('click', null, 0.8); this.hands.main.pulse(0.4, 40); this.fresh = true; }
 
+  /** Turns the forearm toward where the elbow should be, but never further than a wrist can bend. */
+  private forearm(G: Object3D, side: number) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), x = 0.27 * side, z = 0.1; _v.set(this.head.x + x * c + z * s, this.head.y - 0.52, this.head.z - x * s + z * c).sub(G.position).normalize().applyQuaternion(_q.copy(G.quaternion).invert());
+    const a = _v.angleTo(WRIST), max = 0.95; if (a > max) _v.lerpVectors(WRIST, _v, Math.sin(max) / (Math.sin(max) + Math.sin(a - max) || 1)).normalize(); G.children[0].quaternion.setFromUnitVectors(_w.set(0, 1, 0), _v);
+  }
+
   update(dt: number, live: boolean) {
     this.time += dt; const g = this.g, { main, off } = this.hands, S = g.save.settings, sideM = S.left ? 'left' : 'right', sideO = S.left ? 'right' : 'left', m = S.left ? -1 : 1;
     this.hurtFlash = damp(this.hurtFlash, 0, 3.5, dt); if (live && this.hp > 0 && this.time - this.lastHurt > 6 && this.hp < 60) this.hp = Math.min(60, this.hp + 4 * dt);
     if (live && (main.aDown || off.aDown)) this.toggle();
-    for (const [s, w] of [[sideM, this.main], [sideO, this.off]] as const) { const G = this.gloves[s]; G.position.copy(w.pos); G.quaternion.copy(w.quat); G.visible = g.input.mode !== 'desktop' && this.g.input[s].tracked; }
+    for (const [s, w] of [[sideM, this.main], [sideO, this.off]] as const) { const G = this.gloves[s]; G.position.copy(w.pos); G.quaternion.copy(w.quat); this.forearm(G, s === 'left' ? -1 : 1); G.visible = g.input.mode !== 'desktop' && this.g.input[s].tracked; }
     const melee = this.mode === 'melee'; this.sword.visible = melee; this.shield.visible = this.shieldUp; this.bow.root.visible = !melee;
     // sword
     _q.setFromAxisAngle(_v.set(1, 0, 0), -[0, 0.3, 0.6][S.swordTilt]); this.sword.position.copy(this.main.pos); this.sword.quaternion.copy(this.main.quat).multiply(_q);

@@ -7,7 +7,7 @@ window.makeBot = (g, skill = {}) => {
   return (I, dt) => {
     t += dt; sinceA += dt; const p = g.player, rig = p.rig, inv = rig.quaternion.clone().invert(), toL = (v) => v.clone().sub(rig.position).applyQuaternion(inv), dirL = (v) => v.clone().applyQuaternion(inv);
     I.left.clear(); I.right.clear(); I.left.tracked = I.right.tracked = true; I.headPos.set(0, S.height ?? 1.5, 0); const head = I.headPos.clone().applyQuaternion(rig.quaternion).add(rig.position);
-    const main = p.hands.main, off = p.hands.off; let goal = null, face = null, stop = 0; const alive = g.enemies.filter((e) => e.alive && !(e.entering && !e.flying) && e.counts), pos = (e) => e.kind === 'toilet' || e.kind === 'king' ? e.headPos(new V()) : e.flying ? e.pos.clone() : e.pos.clone().setY(1.25);
+    const main = p.hands.main, off = p.hands.off; let goal = null, face = null, stop = 0; const alive = g.enemies.filter((e) => e.alive && !e.entering && e.counts), pos = (e) => e.kind === 'toilet' || e.kind === 'king' ? e.headPos(new V()) : e.flying ? e.pos.clone() : e.pos.clone().setY(1.25);
     const flat = (v) => Math.hypot(v.x - head.x, v.z - head.z); let foe = null, best = 1e9;
     for (const e of alive) { let s = flat(e.pos); if (e.kind === 'healer') s -= 2; if (e.flying) s += p.mode === 'bow' ? 0 : 4; if (e.kind === 'toilet' || e.kind === 'king') s += e.exposed ? -3 : 2; if (e.state === 'windup' || e.state === 'strike') s -= 6; if (s < best) { best = s; foe = e; } }
     const wantBow = foe && g.save.bow && (foe.flying || (foe.kind === 'king') || (foe.kind === 'toilet' && flat(foe.pos) > 2.5)) && !alive.some((e) => !e.flying && !['toilet', 'king', 'healer'].includes(e.kind) && flat(e.pos) < 3);
