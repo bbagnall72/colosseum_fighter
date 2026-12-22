@@ -1,3 +1,4 @@
+import type { Round } from '../arenas/nav';
 import { Color, Vector3 } from 'three';
 import type { LoopHandle } from '../core/audio';
 import { RigDef } from '../core/kit';
@@ -37,6 +38,7 @@ export const buildModels = (l: Looks) => { for (const k of ALL_TYPES) defOf(k); 
 let bruteTurn = 0; const nextBrute = (letters = 'a') => letters[bruteTurn++ % letters.length];
 const oneOf = (letters: string | undefined) => (letters ? letters[Math.floor(rnd() * letters.length)] : 'a');
 
+const NOBODY: Round[] = [], _p = v3();
 /* ---------------- Ground fighters: walk in, circle, wind up, strike, recover ---------------- */
 abstract class Melee extends Enemy {
   speed = 1.5; reach = 1.35; dmg = 10; windup = 0.75; recover = 1.1; ring = 2.7; heavy = false; private slot = range(-1, 1); private struck = false; protected walk = 0; private stepAt = 0;
@@ -57,6 +59,7 @@ abstract class Melee extends Enemy {
     if (this.state === 'go') {
       const want = g.request(this); let r = reach * 0.88; if (!want) r = this.ring;
       const a = want ? Math.atan2(this.pos.x - p.x, this.pos.z - p.z) : g.frontAngle(this.slot + 0.12 * Math.sin(this.t * 0.5)); _a.set(p.x + Math.sin(a) * r, 0, p.z + Math.cos(a) * r); g.arena.collide(_a, this.radius);
+      if (want && !g.arena.nav.straight(this.pos, _p.set(p.x, 0, p.z), this.radius, NOBODY)) _a.copy(_p); // something is between them: find a way round it
       this.steer(_a, want ? this.pace : this.pace * 0.75, dt); if (d < 0.85 && this.legs) { this.fwd(_b); this.vel.addScaledVector(_b, -1.6); }
       if (want && d < reach + 0.12 && this.st > 0.35) { this.set('windup'); this.struck = false; g.audio.play(this.heavy ? 'roar' : 'grunt', this.pos, 0.8, range(0.9, 1.15)); }
     } else if (this.state === 'windup') { if (d > reach * 0.8) this.steer(p, this.pace * 0.6, dt); if (this.st > this.windup * g.diff.slow) { this.set('strike'); g.audio.play('swing', this.pos, 1, this.heavy ? 0.6 : 0.9); } }
@@ -158,11 +161,20 @@ export class Healer extends Enemy {
     if (this.zapIn <= 0 && d < 10 && !this.lost.has('armR') && (S !== 'heal' || this.zapIn < -2.5) && g.phase === 'fight') { this.target = null; this.set('zap'); g.audio.play('zapup', this.pos, 1, 1 / g.diff.slow); return; }
     if (!this.target || !this.target.alive || this.target.hp >= this.target.maxHp || (this.pulse > 4 && this.state === 'heal')) { this.target = null; let best = 0.97; if (!this.lost.has('armL') && (this.state !== 'rest' || this.st > 2.2)) for (const e of g.enemies) if (e.alive && e !== this && e.counts && e.hp / e.maxHp < best && e.pos.distanceTo(this.pos) < 13) { best = e.hp / e.maxHp; this.target = e; } if (this.target) { this.pulse = 0; this.set('heal'); g.audio.play('mutter', this.pos, 0.8); } else if (this.state === 'heal') this.set('rest'); }
     if (this.target && this.state === 'heal') { this.face(this.target.pos, 5, dt); if (d < 2.6) this.away(p, 1.0, dt); if (this.st > 0.6) { this.pulse += dt; const v = 9 * dt * (this.target.maxHp < 20 ? 0.02 : 1) * g.diff.heal; this.target.heal(v); this.healed += v; this.stream(dt); } return; }
-    this.face(p, 4, dt); if (d < 5) this.away(p, 1.35, dt); else if (d > 8.5) this.steer(p, 1.1, dt); else { _a.set(p.x - this.pos.x, 0, p.z - this.pos.z).normalize(); _b.set(_a.z * this.side, 0, -_a.x * this.side).multiplyScalar(2).add(this.pos); if (Math.hypot(_b.x, _b.z) > g.arena.R - 2) this.side *= -1; this.steer(_b, 0.6, dt); }
+    this.face(p, 4, dt); if (d < 5) this.away(p, 1.35, dt); else if (d > 8.5) this.steer(p, 1.1, dt); else if (!this.walking(0.6, dt)) { const a = Math.atan2(this.pos.x - p.x, this.pos.z - p.z); if (!this.free(a + 1.57 * this.side)) { this.side *= -1; if (!this.free(a + 1.57 * this.side)) this.free(a + 2.4 * this.side); } this.commit(); this.steer(this.spotTo, 0.6, dt); }
   }
   private staff() { this.tip.set(0, 0.8, 0).applyMatrix4(this.rig.b.weapon.matrixWorld); }
   protected onLost(part: Part) { this.target = null; this.stagger = Math.max(this.stagger, 1.2); if (part === 'armR' && (this.state === 'zap' || this.state === 'bolt')) this.set('rest'); }
-  private away(p: Vector3, s: number, dt: number) { _a.set(this.pos.x - p.x, 0, this.pos.z - p.z).normalize(); _b.copy(this.pos).addScaledVector(_a, 2); const R = this.g.arena.R - 1.5, l = Math.hypot(_b.x, _b.z); if (l > R) { _b.multiplyScalar(R / l); _b.x += -_a.z * this.side * 2; _b.z += _a.x * this.side * 2; } this.steer(_b, s, dt); }
+  /** Once it has picked a spot it keeps going there for a moment, so that it cannot dither in a tight corner. */
+  private spotTo = v3(); private going = 0;
+  private commit() { this.spotTo.copy(_b); this.going = 0.8; }
+  private walking(s: number, dt: number) { this.going -= dt; if (this.going <= 0 || Math.hypot(this.spotTo.x - this.pos.x, this.spotTo.z - this.pos.z) < 0.4) return false; this.steer(this.spotTo, s, dt); return true; }
+  /** Backs off from a point: straight back if there is room, otherwise at the smallest angle that is clear. */
+  private away(p: Vector3, s: number, dt: number) {
+    if (this.walking(s, dt)) return; const back = Math.atan2(this.pos.x - p.x, this.pos.z - p.z); for (const k of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) if (this.free(back + k * this.side)) break; this.commit(); this.steer(this.spotTo, s, dt);
+  }
+  /** Is there room to take two metres in this direction? Leaves the spot in _b. */
+  private free(a: number) { _b.set(this.pos.x + Math.sin(a) * 2, 0, this.pos.z + Math.cos(a) * 2); return Math.hypot(_b.x, _b.z) < this.g.arena.R - 1.5 && this.g.arena.nav.straight(this.pos, _b, this.radius, NOBODY); }
   private stream(dt: number) { const e = this.target!; this.mush.set(-0.2, -0.13, 0).applyMatrix4(this.rig.b.foreL.matrixWorld); _a.copy(e.pos); _a.y += e.flying ? 0 : 1.0; const T = 0.7; if (Math.random() < dt * 60) { _b.subVectors(_a, this.mush).divideScalar(T); _b.x += range(-0.35, 0.35); _b.y += range(-0.3, 0.5); _b.z += range(-0.35, 0.35); this.g.fx.mote(this.mush, _b, rnd() < 0.7 ? '#4dff7a' : '#d8ffb0', range(0.07, 0.15), T); } this.g.fx.beam(this.mush, _a, 0.018 + 0.008 * Math.sin(this.t * 22), '#3cff78', 0.5); if ((this.st % 0.9) < dt) { this.g.audio.play('heal', this.pos, 0.7); this.g.fx.burst(_a, '#5dff86', 8, 1, 0.08, 0.8, -1); } }
   protected onHurt(h: Hit, part: Part) { this.stagger = part === 'head' ? 1.2 : 0.9; this.knock.set(h.dir.x * 2, 0, h.dir.z * 2); this.set('rest'); this.g.audio.play('mutter', this.pos, 0.9, 1.5); }
   protected deathSound() { this.g.audio.play('mutter', this.pos, 1, 0.7); this.g.fx.burst(this.pos.clone().setY(1.1), { healer: '#9b4fd6', hermit: '#e23b3b', toadstool: '#3fb6d8', stump: '#ff8a3c' }[this.style], 22, 2.5, 0.09, 1, 3); }

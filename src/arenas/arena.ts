@@ -1,3 +1,4 @@
+import { Nav, Round } from './nav';
 import {
   AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, DirectionalLight, DoubleSide, Fog, FogExp2, Group, HemisphereLight, InstancedMesh, LinearFilter,
   Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, PMREMGenerator, Quaternion, RingGeometry, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
@@ -65,11 +66,11 @@ const _m = new Matrix4(), _q = new Quaternion(), _s = v3(), _UP = v3(0, 1, 0);
 export class Arena {
   /** Height of the top of the building. */
   rim = 8;
-  root = new Group(); obstacles: { x: number; z: number; r: number }[] = []; doors: Door[] = []; lamps: Vector3[] = []; sun: DirectionalLight; hemi: HemisphereLight; sky: Mesh; fog: FogExp2 | Fog; spinners: { o: Object3D; v: number; axis: 'x' | 'y' | 'z' }[] = [];
+  root = new Group(); obstacles: Round[] = []; nav: Nav; doors: Door[] = []; lamps: Vector3[] = []; sun: DirectionalLight; hemi: HemisphereLight; sky: Mesh; fog: FogExp2 | Fog; spinners: { o: Object3D; v: number; axis: 'x' | 'y' | 'z' }[] = [];
   cheer = 0.15; time = 0; private crowd: InstancedMesh | null = null; private crowdU = { t: { value: 0 }, c: { value: 0.2 } }; private ticks: ((dt: number) => void)[] = []; private own: { dispose(): void }[] = [];
   readonly wallH: number; private batch: Batch; private floorM: MeshStandardMaterial; private wallM: MeshStandardMaterial; private trimM: MeshStandardMaterial; private propM = charMaterial();
   constructor(public T: Theme, public R: number, doors: { a: number; kind: DoorKind; theme?: number }[], public hub = false) {
-    setSeed(T.id.length * 977 + R * 31); this.wallH = hub ? 4.6 : 3.9;
+    setSeed(T.id.length * 977 + R * 31); this.wallH = hub ? 4.6 : 3.9; this.nav = new Nav(this.obstacles, R);
     this.sun = new DirectionalLight(T.sun, T.sunPower); this.sun.position.set(...T.sunDir).normalize().multiplyScalar(45); this.hemi = new HemisphereLight(T.hemi[0], T.hemi[1], T.hemi[2]);
     this.sun.castShadow = true; const c = this.sun.shadow.camera, e = R + 6; c.left = c.bottom = -e; c.right = c.top = e; c.near = 5; c.far = 90; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04;
     this.fog = new FogExp2(T.fog[0], T.fog[1]); this.sky = skyMesh(T); this.root.add(this.sun, this.sun.target, this.hemi, this.sky); this.ticks.push(() => { (this.sky.material as ShaderMaterial).uniforms.t.value = this.time; });

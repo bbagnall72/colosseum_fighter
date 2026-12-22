@@ -1,3 +1,4 @@
+import type { Round } from '../arenas/nav';
 import { Group, Object3D, PerspectiveCamera, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import { Arena } from '../arenas/arena';
 import { makeArena, makeHub } from '../arenas/build';
@@ -79,6 +80,12 @@ export class Game {
   /** Angle around the player for a slot in -1..1, spread over the side the player has been facing. */
   frontAngle(k: number) { return this.frontYaw + Math.PI + k * 1.1; }
   request(e: Enemy) { if (this.tokens.has(e)) return true; const max = this.diff.tokens + (this.level >= 1 ? 1 : 0) + (this.level >= 4 ? 1 : 0); if (this.tokens.size >= max || this.phase !== 'fight') return false; const d = e.pos.distanceTo(this.player.head); for (const o of this.enemies) if (o !== e && o.alive && !o.flying && !this.tokens.has(o) && o.kind !== 'healer' && !(o instanceof Toilet) && o.pos.distanceTo(this.player.head) < d - 1) return false; this.tokens.add(e); return true; }
+  private stands: Round[] = []; private me: Round = { x: 0, z: 0, r: 0.45 };
+  /** Everyone standing in the way of e on its walk to a spot. The player counts too, unless e is after them. */
+  crowd(e: Enemy, to: Vector3): Round[] {
+    const c = this.stands, p = this.player.head; c.length = 0; for (const o of this.enemies) if (o !== e && o.alive && !o.flying && !o.entering && Math.hypot(o.vel.x, o.vel.z) < 0.4) c.push(o.spot);
+    if (Math.hypot(to.x - p.x, to.z - p.z) > 0.5) { this.me.x = p.x; this.me.z = p.z; c.push(this.me); } return c;
+  }
   release(e: Enemy) { this.tokens.delete(e); }
   toiletTurn(t: Toilet) { let n = 0; for (const e of this.enemies) if (e instanceof Toilet && e !== t && e.alive && !['go', 'enter', 'shut'].includes(e.state)) n++; return n < (this.level >= 4 || this.wave >= 2 ? 2 : 1); }
   melee(e: Enemy, dmg: number, reach: number) {

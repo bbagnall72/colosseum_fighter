@@ -23,6 +23,8 @@ interface Debris { b: Bone; v: Vector3; w: Vector3; }
 
 export abstract class Enemy {
   rig: RigInst; pos = v3(); yaw = 0; vel = v3(); hp: number; alive = true; gone = false; vols: Volume[] = []; stagger = 0; t = 0; state = 'enter'; st = 0; flying = false; entering = true; barAt = 0; lastHit = -9; shown = 0; knock = v3(); scale = 1;
+  /** Where it stands, for others to walk round. */
+  get spot() { const s = this.stand; s.x = this.pos.x; s.z = this.pos.z; s.r = this.radius; return s; } private stand = { x: 0, z: 0, r: 0 };
   radius = 0.35; barY = 2; shadow = 0.42; counts = true; private debris: Debris[] = [];
   /** Parts that can come off, and the share of full health that takes. Empty for enemies that stay whole. */
   protected limbs: Partial<Record<Part, number>> = {}; readonly lost = new Set<Part>(); private cut = new Set<Object3D>(); private worn: Partial<Record<Part, number>> = {}; private loose: Loose[] = [];
@@ -72,9 +74,20 @@ export abstract class Enemy {
   blocked() { this.stagger = 1.1; this.set('recover'); }
 
   protected face(p: Vector3, rate: number, dt: number) { this.yaw = turnTo(this.yaw, Math.atan2(this.pos.x - p.x, this.pos.z - p.z), rate * dt); }
-  protected steer(p: Vector3, speed: number, dt: number) { _v.subVectors(p, this.pos); _v.y = 0; const d = _v.length(); if (d < 0.08) { this.vel.multiplyScalar(Math.exp(-10 * dt)); return d; } _v.multiplyScalar(Math.min(speed, d * 3) / d); // slide round props
-    for (const o of this.g.arena.obstacles) { const dx = this.pos.x - o.x, dz = this.pos.z - o.z, q = Math.hypot(dx, dz) - o.r - this.radius; if (q < 0.7 && _v.x * dx + _v.z * dz < 0) { const s = Math.sign(dx * _v.z - dz * _v.x) || 1, l = Math.hypot(dx, dz) || 1, k = (0.7 - q) * 1.6 * speed; _v.x += (-dz / l) * s * k; _v.z += (dx / l) * s * k; const m = Math.hypot(_v.x, _v.z) || 1; if (m > speed) { _v.x *= speed / m; _v.z *= speed / m; } } }
-    this.vel.x = damp(this.vel.x, _v.x, 8, dt); this.vel.z = damp(this.vel.z, _v.z, 8, dt); return d; }
+  /** The way it is following: corners still to pass, and when to look again. */
+  private way: Vector3[] = []; private left = 0; private corner = 0; private look = 0; private headed = v3();
+  /** Walks to a spot, round props, the player and anyone standing in the way. Returns the straight distance to it. */
+  protected steer(p: Vector3, speed: number, dt: number) {
+    const g = this.g, nav = g.arena.nav, d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z); if (d < 0.08) { this.vel.multiplyScalar(Math.exp(-10 * dt)); return d; }
+    const crowd = g.crowd(this, p); this.look -= dt; let to = p, slow = d;
+    if (nav.straight(this.pos, p, this.radius, crowd)) this.left = 0;
+    else {
+      if (!this.left || this.look <= 0 || Math.hypot(p.x - this.headed.x, p.z - this.headed.z) > 1) { const k = nav.route(this.pos, p, this.radius, crowd, g.arena.time, this.way); if (k >= 0) { this.left = k; this.corner = 0; this.look = range(0.4, 0.6); this.headed.copy(p); } }
+      while (this.left > 1 && (Math.hypot(this.way[this.corner].x - this.pos.x, this.way[this.corner].z - this.pos.z) < 0.15 || nav.straight(this.pos, this.way[this.corner + 1], this.radius, crowd))) { this.corner++; this.left--; }
+      if (this.left) { to = this.way[this.corner]; slow = this.left > 1 ? 9 : Math.hypot(to.x - this.pos.x, to.z - this.pos.z); }
+    }
+    _v.subVectors(to, this.pos).setY(0); const l = _v.length() || 1; _v.multiplyScalar(Math.min(speed, slow * 3) / l); this.vel.x = damp(this.vel.x, _v.x, 8, dt); this.vel.z = damp(this.vel.z, _v.z, 8, dt); return d;
+  }
   protected fwd(out: Vector3) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   /** Walks in a straight line out of the gate until clear of the wall. */
   protected enter(dt: number, speed: number) { const d = Math.hypot(this.pos.x, this.pos.z); if (d < this.g.arena.R - 1.6) { this.entering = false; this.set('go'); return; } _w.set(0, 0, 0); this.face(_w, 6, dt); this.fwd(this.vel).multiplyScalar(speed); }
