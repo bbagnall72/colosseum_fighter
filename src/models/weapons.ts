@@ -35,20 +35,27 @@ export function makeShield(): Mesh {
 }
 
 export const BOW_TIP = 0.52, BOW_REST = 0.17;
+/** What a bow looks like: `seg` adds one of the 8 limb pieces, `tip` finishes the end, `grip` is the handle. */
+export interface BowLook { seg(i: number, r: number, l: number, at: { p: [number, number, number]; r: [number, number, number] }): BufferGeometry[]; tip(p: [number, number, number]): BufferGeometry[]; grip(): BufferGeometry[]; string: string; }
+const woodBow: BowLook = {
+  seg: (i, r, l, at) => [part(geo.capsule(r, l, 8), i % 2 ? '#7a4a22' : '#8a5628', { ...at, s: [1.25, 1, 0.8], rough: 0.45, ao: 0 })], string: '#fff4d6',
+  tip: (p) => [part(geo.sphere(0.016), '#d2a04a', { p, metal: 0.9, rough: 0.3 }), part(geo.torus(0.02, 0.006, 12, 6), '#d2a04a', { p: [0, 0.08, 0.004], r: [Math.PI / 2, 0, 0], metal: 0.9, rough: 0.3 })],
+  grip: () => [part(geo.capsule(0.021, 0.11, 10), '#4b2816', { rough: 0.9 }), part(geo.box(0.012, 0.012, 0.04), '#d2a04a', { p: [0.02, 0.062, -0.01], metal: 0.9, rough: 0.3 })],
+};
 export class Bow {
   root = new Group(); private string: Line; private upper: Object3D; private lower: Object3D;
-  constructor() {
+  constructor(look: BowLook = woodBow) {
     const mat = charMaterial();
     const limb = (s: number) => { // curved limb out of short tapered segments
       const gs: BufferGeometry[] = []; let y = 0.05, z = 0, a = 0.12;
-      for (let i = 0; i < 8; i++) { const l = 0.066, r = 0.019 - i * 0.0014; a += i < 5 ? 0.11 : -0.2; const dy = Math.cos(a) * l, dz = Math.sin(a) * l; gs.push(part(geo.capsule(r, l, 8), i % 2 ? '#7a4a22' : '#8a5628', { p: [0, y + dy / 2, z + dz / 2], r: [a, 0, 0], s: [1.25, 1, 0.8], rough: 0.45, ao: 0 })); y += dy; z += dz; }
-      gs.push(part(geo.sphere(0.016), '#d2a04a', { p: [0, y, z], metal: 0.9, rough: 0.3 }), part(geo.torus(0.02, 0.006, 12, 6), '#d2a04a', { p: [0, 0.08, 0.004], r: [Math.PI / 2, 0, 0], metal: 0.9, rough: 0.3 }));
+      for (let i = 0; i < 8; i++) { const l = 0.066, r = 0.019 - i * 0.0014; a += i < 5 ? 0.11 : -0.2; const dy = Math.cos(a) * l, dz = Math.sin(a) * l; gs.push(...look.seg(i, r, l, { p: [0, y + dy / 2, z + dz / 2], r: [a, 0, 0] })); y += dy; z += dz; }
+      gs.push(...look.tip([0, y, z]));
       const m = new Mesh(merge(gs), mat), h = new Group(); m.scale.y = s; if (s < 0) { m.scale.set(1, 1, 1); h.rotation.z = Math.PI; } h.add(m); m.userData.tip = v3(0, y, z); return h;
     };
     this.upper = limb(1); this.lower = limb(-1);
-    const grip = prop([part(geo.capsule(0.021, 0.11, 10), '#4b2816', { rough: 0.9 }), part(geo.box(0.012, 0.012, 0.04), '#d2a04a', { p: [0.02, 0.062, -0.01], metal: 0.9, rough: 0.3 })], mat);
+    const grip = prop(look.grip(), mat);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
-    this.string = new Line(g, new LineBasicMaterial({ color: '#fff4d6' })); this.string.frustumCulled = false;
+    this.string = new Line(g, new LineBasicMaterial({ color: look.string })); this.string.frustumCulled = false;
     this.root.add(this.upper, this.lower, grip, this.string); this.pull(0);
   }
   /** Bends the limbs and moves the string; d is the draw distance in metres. */

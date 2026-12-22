@@ -1,5 +1,8 @@
-import { Tint } from '../core/kit';
+import type { BufferGeometry, Vector3 } from 'three';
+import type { PartOpts, Tint } from '../core/kit';
 
+/** What a look can use to add scenery. `spot` turns an angle, a distance and a height into a place. */
+export interface Decor { add(g: BufferGeometry, o: PartOpts, color: string): void; block(x: number, z: number, r: number): void; spot(a: number, r: number, y?: number): Vector3; rnd(): number; R: number; H: number; }
 export interface Theme {
   id: string; name: string; blurb: string; tune: number;
   floor: string; wall: string; trim: string; trimColor: string; wallColor: string; floorColor: string;
@@ -8,6 +11,12 @@ export interface Theme {
   crowd: string[]; crowdCaps?: boolean; banner: string; portal: [string, string]; seats: string;
   /** Baked light pools: x, y, z, strength. Colour comes from lampColor. */
   lampColor?: string; dust: string; tint?: Tint;
+  /** Colour of the glowing cracks in the ash floor. */
+  cracks?: [number, number, number];
+  /** Colour of the bath water. */
+  water?: string;
+  /** Extra scenery for this look, added after the arena's own props. */
+  decor?: (d: Decor) => void;
 }
 
 export const THEMES: Theme[] = [

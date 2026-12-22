@@ -5,10 +5,16 @@ import { TAU } from '../core/util';
 /* Every creature faces -Z and stands on y = 0. */
 
 const PI = Math.PI;
-const bronze = { metal: 0.9, rough: 0.34, ao: 0.15 }, iron = { metal: 0.9, rough: 0.42, ao: 0.15 };
+export const bronze = { metal: 0.9, rough: 0.34, ao: 0.15 }, iron = { metal: 0.9, rough: 0.42, ao: 0.15 };
 
 /* ---------------- Raider: a clattering bone gladiator ---------------- */
 export type RaiderKind = 'club' | 'sword' | 'axe';
+/** The three ground fighter weapons, held at the fist and pointing forward. */
+export function fighterWeapon(d: RigDef, kind: RaiderKind) {
+  if (kind === 'club') { d.add('weapon', geo.cyl(0.062, 0.02, 0.62, 10), '#7b5230', { p: [0, 0, -0.27], r: [-PI / 2, 0, 0], vary: 0.14 }); for (let i = 0; i < 10; i++) { const a = i * 2.4, z = -0.36 - (i % 4) * 0.055; d.add('weapon', geo.cone(0.014, 0.06, 5), '#c8ccd2', { p: [Math.cos(a) * 0.065, Math.sin(a) * 0.065, z], r: [0, 0, a - PI / 2], ...iron }); } }
+  if (kind === 'sword') d.add('weapon', geo.box(0.07, 0.014, 0.56, 0.006), '#aeb7c0', { p: [0, 0, -0.36], ...iron }).add('weapon', geo.cone(0.05, 0.12, 4), '#c5cdd5', { p: [0, 0, -0.69], r: [-PI / 2, PI / 4, 0], s: [1, 1, 0.2], ...iron }).add('weapon', geo.box(0.16, 0.03, 0.03), '#b57a2f', { p: [0, 0, -0.07], ...bronze }).add('weapon', geo.cyl(0.016, 0.016, 0.15, 8), '#4b2816', { r: [PI / 2, 0, 0] });
+  if (kind === 'axe') { d.add('weapon', geo.cyl(0.017, 0.019, 0.72, 8), '#6b4526', { p: [0, 0, -0.22], r: [PI / 2, 0, 0] }); for (const s of [-1, 1]) d.add('weapon', geo.cyl(0.13, 0.13, 0.018, 18), '#aeb7c0', { p: [0, s * 0.075, -0.5], r: [0, 0, PI / 2], s: [1, 0.62, 1], ...iron }); d.add('weapon', geo.box(0.05, 0.09, 0.07), '#b57a2f', { p: [0, 0, -0.5], ...bronze }); }
+}
 export function raiderDef(kind: RaiderKind): RigDef {
   const d = new RigDef(), B = '#e9dcc0', cloth = { club: '#a8322a', sword: '#2d5f8a', axe: '#4e7a35' }[kind];
   d.bone('hips', null, 0, 0.92, 0).bone('torso', 'hips', 0, 0.1, 0).bone('head', 'torso', 0, 0.56, 0)
@@ -41,10 +47,7 @@ export function raiderDef(kind: RaiderKind): RigDef {
       .add('shin' + s, geo.cyl(0.05, 0.042, 0.25, 12), '#b57a2f', { p: [0, -0.19, -0.008], ...bronze }).add('leg' + s, geo.sphere(0.05, 10, 8), '#d9a348', { p: [0, -0.42, -0.02], ...bronze });
   }
   d.add('armR', geo.dome(0.1, 0.5, 16, 7), '#b57a2f', { p: [0.015, 0, 0], r: [0, 0, -0.45], ...bronze }).add('armR', geo.dome(0.085, 0.5, 16, 7), '#d9a348', { p: [0.035, -0.045, 0], r: [0, 0, -0.6], ...bronze }).add('foreL', geo.cyl(0.045, 0.036, 0.17, 12), '#5b321b', { p: [0, -0.16, 0] });
-  // weapon: held at the fist, pointing forward
-  if (kind === 'club') { d.add('weapon', geo.cyl(0.062, 0.02, 0.62, 10), '#7b5230', { p: [0, 0, -0.27], r: [-PI / 2, 0, 0], vary: 0.14 }); for (let i = 0; i < 10; i++) { const a = i * 2.4, z = -0.36 - (i % 4) * 0.055; d.add('weapon', geo.cone(0.014, 0.06, 5), '#c8ccd2', { p: [Math.cos(a) * 0.065, Math.sin(a) * 0.065, z], r: [0, 0, a - PI / 2], ...iron }); } }
-  if (kind === 'sword') d.add('weapon', geo.box(0.07, 0.014, 0.56, 0.006), '#aeb7c0', { p: [0, 0, -0.36], ...iron }).add('weapon', geo.cone(0.05, 0.12, 4), '#c5cdd5', { p: [0, 0, -0.69], r: [-PI / 2, PI / 4, 0], s: [1, 1, 0.2], ...iron }).add('weapon', geo.box(0.16, 0.03, 0.03), '#b57a2f', { p: [0, 0, -0.07], ...bronze }).add('weapon', geo.cyl(0.016, 0.016, 0.15, 8), '#4b2816', { r: [PI / 2, 0, 0] });
-  if (kind === 'axe') { d.add('weapon', geo.cyl(0.017, 0.019, 0.72, 8), '#6b4526', { p: [0, 0, -0.22], r: [PI / 2, 0, 0] }); for (const s of [-1, 1]) d.add('weapon', geo.cyl(0.13, 0.13, 0.018, 18), '#aeb7c0', { p: [0, s * 0.075, -0.5], r: [0, 0, PI / 2], s: [1, 0.62, 1], ...iron }); d.add('weapon', geo.box(0.05, 0.09, 0.07), '#b57a2f', { p: [0, 0, -0.5], ...bronze }); }
+  fighterWeapon(d, kind);
   return d.done();
 }
 
