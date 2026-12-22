@@ -15,6 +15,8 @@
   #start button:hover, #start button:focus-visible { filter: brightness(1.25); outline: 3px solid #ffd98a; }
   #start button:disabled { opacity: .45; cursor: default; }
   #keys { font-size: 15px; opacity: .85; }
+  #log { display: none; margin: 0; max-width: 92vw; max-height: 38vh; overflow: auto; text-align: left; font: 15px/1.45 monospace; white-space: pre-wrap; background: #000a; border: 1px solid #e8b55966; border-radius: 8px; padding: 12px 16px; }
+  #ver { font-size: 14px; opacity: .7; }
   #dot { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; mix-blend-mode: difference; display: none; }
 </style>
 </head>
@@ -24,6 +26,8 @@
   <button id="vr" disabled>Loading…</button>
   <button id="flat" class="alt" disabled>Play on this screen</button>
   <p id="note"></p>
+  <pre id="log"></pre>
+  <p id="ver">Version 2</p>
   <p id="keys">On a computer: WASD to move, mouse to look, left click to swing or draw the bow, right click to raise the shield, Q to switch weapons, Tab for the menu.</p>
 </div>
 <div id="dot"></div>
