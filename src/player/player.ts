@@ -49,6 +49,9 @@ export class Player {
 
   toggle() { const g = this.g; if (!g.save.bow) return; this.mode = this.mode === 'melee' ? 'bow' : 'melee'; this.drawing = false; g.audio.play('click', null, 0.8); this.hands.main.pulse(0.4, 40); this.fresh = true; }
 
+  private swish: ((p: Vector3) => void) | null = null;
+  /** Where the swish is heard: at the blade, but wider to the side, because ears judge near sounds in front poorly. */
+  private swishAt() { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); _w.lerpVectors(this.blade0, this.blade1, 0.8); const side = (_w.x - this.head.x) * c - (_w.z - this.head.z) * s; _w.x += c * side * 1.4; _w.z -= s * side * 1.4; return _w; }
   /** Turns the forearm toward where the elbow should be, but never further than a wrist can bend. */
   private forearm(G: Object3D, side: number) {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), x = 0.27 * side, z = 0.1; _v.set(this.head.x + x * c + z * s, this.head.y - 0.52, this.head.z - x * s + z * c).sub(G.position).normalize().applyQuaternion(_q.copy(G.quaternion).invert());
@@ -66,7 +69,7 @@ export class Player {
     this.pb0.copy(this.blade0); this.pb1.copy(this.blade1); this.blade0.set(0, 0, -BLADE_START).applyQuaternion(this.sword.quaternion).add(this.main.pos); this.blade1.set(0, 0, -BLADE_END).applyQuaternion(this.sword.quaternion).add(this.main.pos);
     _v.set(0, 0, -BLADE_END).applyQuaternion(_q.premultiply(main.quat)).add(main.pos); // tip relative to the play space, so walking is not a swing
     if (this.fresh) { this.pb0.copy(this.blade0); this.pb1.copy(this.blade1); this.lt.copy(_v); this.tipSpeed = 0; this.fresh = false; } if (dt > 0) this.tipSpeed = Math.max(_v.distanceTo(this.lt) / dt, this.tipSpeed * Math.exp(-16 * dt)); this.lt.copy(_v);
-    if (melee && this.tipSpeed > 4.5 && this.time - this.swished > 0.35) { this.swished = this.time; g.audio.play('swing', this.blade1, 0.6, 0.8 + this.tipSpeed * 0.04); }
+    if (melee && this.tipSpeed > 4.5 && this.time - this.swished > 0.35) { this.swished = this.time; this.swish = g.audio.playMoving('swing', this.swishAt(), clamp(0.45 + this.tipSpeed * 0.05, 0, 1), clamp(0.75 + this.tipSpeed * 0.035, 0.8, 1.3)); } else if (this.time - this.swished < 0.5) this.swish?.(this.swishAt());
     g.fx.sword(melee ? this.blade0 : null, melee ? this.blade1 : null, this.tipSpeed); if (melee && live) this.strike();
     // shield: faces where the fist or the back of the forearm points
     if (S.shieldArm) this.shieldDir.set(-m, -0.25, -0.1); else this.shieldDir.set(-0.45 * m, -0.68, -0.55); this.shieldDir.normalize().applyQuaternion(this.off.quat); _w.set(0, 0, -1).applyQuaternion(this.off.quat); lookQuat(this.shieldDir, _w, this.shield.quaternion); this.shield.position.copy(this.off.pos).addScaledVector(this.shieldDir, 0.03); this.shieldPos.copy(this.off.pos).addScaledVector(this.shieldDir, 0.09);

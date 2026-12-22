@@ -29,7 +29,8 @@ const metal = (dur: number, base: number, parts: number[], decay: number, noise 
 }];
 
 const DEFS: Record<string, [number, () => Gen]> = {
-  swing: [0.28, () => { const f = lp(0.1); return (t) => f(n(), 0.05 + 0.35 * Math.sin(Math.min(1, t / 0.28) * Math.PI)) * Math.sin((t / 0.28) * Math.PI) ** 2 * 1.3; }],
+  // bright and airy: the high part of a sound is what tells the ears where it is
+  swing: [0.36, () => { const f = lp(0.3), h = lp(0.12); return (t) => { const u = t / 0.36, k = Math.sin(u * Math.PI), x = n(), y = f(x, 0.18 + 0.6 * k * k); return (y - 0.75 * h(y, 0.05 + 0.1 * k)) * k ** 2.2 * 1.5; }; }],
   hit: [0.3, () => { const o = osc(), f = lp(0.25); return (t) => o(150 * Math.exp(-t * 14) + 45) * env(t, 0.002, 0.07) + f(n()) * env(t, 0.001, 0.035) * 1.3; }],
   bone: [0.35, () => { const o = osc(), q = osc(); return (t) => { const k = t % 0.07; return (o(820) + q(1310)) * 0.35 * Math.exp(-k / 0.012) * Math.exp(-t / 0.12) + n() * Math.exp(-t / 0.02) * 0.5; }; }],
   clang: metal(1.3, 640, [1, 1.52, 2.31, 2.87, 4.1, 5.43], 0.5, 0.7),
@@ -42,7 +43,15 @@ const DEFS: Record<string, [number, () => Gen]> = {
   draw: [0.5, () => { const s = saw(), f = lp(0.12); return (t) => f(s(26 + t * 34) * 0.7 + n() * 0.2) * Math.sin(clamp(t / 0.5) * Math.PI) * 0.8; }],
   thunk: [0.25, () => { const o = osc(); return (t) => o(230 * Math.exp(-t * 20) + 70) * Math.exp(-t / 0.05) + n() * Math.exp(-t / 0.01) * 0.5; }],
   dart: [0.22, () => { const f = lp(0.3); return (t) => f(n()) * env(t, 0.006, 0.05) * 1.2; }],
-  squeak: [0.5, () => { const o = osc(), q = osc(); return (t) => { const f = 1550 + 420 * Math.sin(t * 13) + 60 * Math.sin(t * 190); return (o(f) * 0.55 + q(f * 2.01) * 0.22) * Math.sin((t / 0.5) * Math.PI) ** 2; }; }],
+  squeak: [1.24, () => { // one turn of a dry wheel: a rising squeal, a shorter falling one, and hard wheels grinding over stone
+    const src = saw(), f = lp(0.09), g = lp(0.35), R = [[1180, 0.965, 0.9], [2350, 0.97, 1], [3620, 0.96, 0.7], [5200, 0.94, 0.35]].map(([fr, r, a]) => ({ c: 2 * r * Math.cos((TAU * fr) / SR), r: r * r, a: a * (1 - r), y: 0, z: 0 })); let jit = 0;
+    const cry = (t: number, at: number, d: number, f0: number, f1: number): [number, number] => { const u = (t - at) / d; return u < 0 || u > 1 ? [0, 0] : [f0 + (f1 - f0) * (u * u * (3 - 2 * u)) + 55 * Math.sin(u * 19), Math.min(1, u * 9) * Math.min(1, (1 - u) * 5) * (0.72 + 0.28 * Math.sin(t * TAU * 31))]; };
+    return (t) => {
+      jit += (n() - jit) * 0.02; const a = cry(t, 0.04, 0.42, 820, 1290), b = cry(t, 0.62, 0.27, 1160, 760), hz = a[0] || b[0], v = a[1] + b[1] * 0.8, x = hz ? src(hz * (1 + jit * 0.09)) * v : 0; let o = x * 0.1;
+      for (const q of R) { const y = x * q.a * 3 + q.c * q.y - q.r * q.z; q.z = q.y; q.y = y; o += y; }
+      const k = t % 0.31, w = Math.min(1, t * 30, (1.24 - t) * 30); return o * 0.8 + (f(n()) * 0.5 + g(n()) * Math.exp(-k / 0.012) * 0.45) * w;
+    };
+  }],
   lid: [0.45, () => { const s = saw(), f = lp(0.2), c = osc(); return (t) => f(s(70 + t * 260)) * 0.7 * Math.min(1, t * 20) * Math.exp(-t / 0.2) + c(560) * Math.exp(-Math.abs(t - 0.02) / 0.02) * 0.6; }],
   slam: metal(0.5, 420, [1, 1.6, 2.4, 3.1], 0.09, 1),
   charge: [0.9, () => { const o = saw(), q = osc(), f = lp(0.15); return (t) => (f(o(160 + 900 * t * t)) * 0.6 + q(320 + 1800 * t * t) * 0.35) * clamp(t * 1.6) * Math.min(1, (0.9 - t) * 20); }],
@@ -107,6 +116,12 @@ export class Audio3D {
     const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = rate * (0.95 + rnd() * 0.1); g.gain.value = vol * 0.6; s.connect(g);
     let p: PannerNode | null = null; if (pos) { p = this.panner(pos); g.connect(p); p.connect(this.sfx); } else g.connect(this.sfx);
     this.voices++; s.onended = () => { this.voices--; g.disconnect(); p?.disconnect(); }; s.start();
+  }
+  /** A short sound that travels: call the returned function with the new place on every frame. */
+  playMoving(name: Sfx, pos: Vector3, vol = 1, rate = 1): ((p: Vector3) => void) | null {
+    this.log.push(name); const c = this.ctx, b = this.buf.get(name); if (!c || !b || this.voices > 28) return null;
+    const s = c.createBufferSource(), g = c.createGain(), p = this.panner(pos); p.panningModel = 'HRTF'; s.buffer = b; s.playbackRate.value = rate; g.gain.value = vol * 0.6; s.connect(g); g.connect(p); p.connect(this.sfx);
+    let on = true; this.voices++; s.onended = () => { on = false; this.voices--; g.disconnect(); p.disconnect(); }; s.start(); return (q) => { if (on) setPos(p, q); };
   }
   private loopRaw(name: string, pos: Vector3 | null, vol: number): Loop | null {
     const c = this.ctx, b = this.buf.get(name); if (!c || !b) return null;
