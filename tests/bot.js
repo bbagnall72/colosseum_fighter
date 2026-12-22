@@ -3,6 +3,7 @@
 window.makeBot = (g, skill = {}) => {
   const V = g.player.head.constructor, Q = g.player.headQuat.constructor, S = { react: 0.25, ...skill }; let t = 0, swing = 0, dir = 1, draw = 0, wait = 0, bow = 0, shieldUp = 0, sinceA = 9, gap = 0, seen = 0;
   const look = (d, up = new V(0, 1, 0)) => { const z = d.clone().normalize().negate(), x = new V().crossVectors(up, z).normalize(), y = new V().crossVectors(z, x); const m = g.cam.matrix.clone().makeBasis(x, y, z); return new Q().setFromRotationMatrix(m); };
+  window.botInfo = () => ({ draw, wait, swing });
   return (I, dt) => {
     t += dt; sinceA += dt; const p = g.player, rig = p.rig, inv = rig.quaternion.clone().invert(), toL = (v) => v.clone().sub(rig.position).applyQuaternion(inv), dirL = (v) => v.clone().applyQuaternion(inv);
     I.left.clear(); I.right.clear(); I.left.tracked = I.right.tracked = true; I.headPos.set(0, S.height ?? 1.5, 0); const head = I.headPos.clone().applyQuaternion(rig.quaternion).add(rig.position);

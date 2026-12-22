@@ -58,7 +58,7 @@ export class Input {
 
 /** Mouse and keyboard stand-in for the headset: it moves two virtual hands. */
 export class Desktop {
-  keys = new Set<string>(); yaw = 0; pitch = 0; lmb = false; rmb = false; private swingT = 1; private dir = 1; private shield = 0; private draw = 0; private taps = new Set<string>(); private drag = false;
+  keys = new Set<string>(); yaw = 0; pitch = 0; lmb = false; rmb = false; private swingT = 1; private dir = 1; private shield = 0; private draw = 0; private taps = new Set<string>(); private drag = false; private clicked = false;
   constructor(el: HTMLElement) {
     addEventListener('keydown', (e) => { if (e.code === 'Tab') e.preventDefault(); if (!e.repeat) this.taps.add(e.code); this.keys.add(e.code); });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -66,11 +66,12 @@ export class Desktop {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('mousedown', (e) => {
       if (document.pointerLockElement !== el) { try { const p = el.requestPointerLock() as any; p?.catch?.(() => { this.drag = true; }); } catch { this.drag = true; } }
-      if (e.button === 0) this.lmb = true; if (e.button === 2) this.rmb = true;
+      if (e.button === 0) this.lmb = this.clicked = true; if (e.button === 2) this.rmb = true;
     });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.lmb = false; if (e.button === 2) this.rmb = false; });
     addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== el && !(this.drag && e.buttons) ) return;
+      if (Math.abs(e.movementX) > 250 || Math.abs(e.movementY) > 250) return; // browsers report one false jump when the pointer locks
       this.yaw -= e.movementX * 0.0023; this.pitch = clamp(this.pitch - e.movementY * 0.0023, -1.4, 1.4);
     });
   }
@@ -86,15 +87,17 @@ export class Desktop {
       lookQuat(d, u, h.quat); h.aimPos.copy(i.headPos); h.aimQuat.copy(i.headQuat);
     };
     this.shield = damp(this.shield, this.rmb && !ctx.bow ? 1 : 0, 16, dt);
-    if (ctx.menu) { main.trigger = this.lmb ? 1 : 0; }
+    const press = this.lmb || this.clicked; this.clicked = false;
+    if (ctx.menu) main.trigger = press ? 1 : 0;
     if (ctx.bow && !ctx.menu) {
-      this.draw = this.lmb ? Math.min(1, this.draw + dt * 1.9) : 0; main.trigger = this.lmb ? 1 : 0;
+      if (this.lmb) this.draw = Math.min(1, this.draw + dt * 1.9); main.trigger = this.lmb ? 1 : 0;
       // Both hands sit on the line through the crosshair, so arrows go where the player looks.
-      put(off, -0.02 * m, -0.09, -0.62, v3(0.12 * m, 1, 0).normalize(), v3(0, 0, 1));
-      put(main, 0.01 * m, -0.075, -0.5 + this.draw * 0.45, v3(0, 0.7, -0.7).normalize());
+      put(off, -0.02 * m, -0.09, -0.78, v3(0.12 * m, 1, 0).normalize(), v3(0, 0, 1));
+      put(main, 0.01 * m, -0.075, -0.64 + this.draw * 0.43, v3(0, 0.7, -0.7).normalize());
+      if (!this.lmb) this.draw = 0; // after posing, so the shot leaves at full draw
     } else {
       this.draw = 0;
-      if (this.lmb && this.swingT >= 1 && !ctx.menu) { this.swingT = 0; this.dir = -this.dir; }
+      if (press && this.swingT >= 1 && !ctx.menu) { this.swingT = 0; this.dir = -this.dir; }
       this.swingT = Math.min(1, this.swingT + dt / 0.34);
       const s = this.dir * m, t = this.swingT, a = t < 0.3 ? -smooth(t / 0.3) * 0.5 : lerp(-0.5, 1, smooth((t - 0.3) / 0.45)), back = t > 0.75 ? smooth((t - 0.75) / 0.25) : 0;
       const ang = lerp(a * 1.25 * -s, 0, back), rest = t >= 1 ? 1 : back;

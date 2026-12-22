@@ -64,7 +64,7 @@ export class Game {
   }
   private set(p: Phase) { this.phase = p; this.pt = 0; }
   pause(on: boolean) {
-    if (on === this.paused) return; this.paused = on; const r = this.menu.root; r.visible = on; if (on) { const p = this.player; r.position.set(p.head.x - Math.sin(p.yaw) * 1.5, p.head.y - 0.1, p.head.z - Math.cos(p.yaw) * 1.5); r.rotation.y = p.yaw; this.menu.redraw(); } else { this.menu.hidePointer(); store(this.save); }
+    if (on === this.paused) return; this.paused = on; for (const e of this.enemies) e.rig.root.visible = !on; this.banner.b.mesh.visible = false; const r = this.menu.root; r.visible = on; if (on) { const p = this.player; if (this.input.mode === 'desktop' && this.input.desk) this.input.desk.pitch = 0; r.position.set(p.head.x - Math.sin(p.yaw) * 1.5, p.head.y - 0.1, p.head.z - Math.cos(p.yaw) * 1.5); r.rotation.y = p.yaw; this.menu.redraw(); } else { this.menu.hidePointer(); store(this.save); }
   }
 
   /* ---- Services used by enemies ---- */

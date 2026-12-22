@@ -22,9 +22,10 @@ export function makeSword(): Mesh {
 
 /** Shield faces -Z. */
 export function makeShield(): Mesh {
-  const wood = ['#8e5f34', '#9f6e3e', '#7f5229', '#a67643', '#8a5a30', '#9a6938'], gs: BufferGeometry[] = [];
-  const R = 0.33, n = 6, w = (2 * R) / n;
-  for (let i = 0; i < n; i++) { const x = -R + w * (i + 0.5), h = 2 * Math.sqrt(Math.max(0.01, R * R - x * x)) * 0.985; gs.push(part(geo.box(w * 0.96, h, 0.022, 0.006), wood[i], { p: [x, 0, -0.05], vary: 0.1 })); }
+  const gs: BufferGeometry[] = [], R = 0.33;
+  gs.push(part(geo.cyl(R, R, 0.02, 40), '#96653a', { p: [0, 0, -0.05], r: [Math.PI / 2, 0, 0], ao: 0, vary: 0.07 }));
+  // planks: thin strips on both faces, cut to follow the round edge, with dark seams showing between them
+  for (let i = 0; i < 7; i++) { const w = (2 * R) / 7, x = -R + w * (i + 0.5), h = 2 * Math.sqrt(Math.max(0.004, R * R - (Math.abs(x) + w * 0.42) ** 2)); gs.push(part(geo.box(w * 0.93, h, 0.028, 0.004), ['#8e5f34', '#a67643', '#7f5229', '#9f6e3e'][i % 4], { p: [x, 0, -0.05], vary: 0.1, ao: 0.1 })); }
   const br = { metal: 0.9, rough: 0.32, ao: 0.1 };
   gs.push(part(geo.torus(R, 0.019, 36, 8), '#b9812f', { p: [0, 0, -0.05], ...br }), part(geo.dome(0.1, 0.5, 20, 8), '#d2a04a', { p: [0, 0, -0.06], r: [-Math.PI / 2, 0, 0], s: [1, 0.8, 1], ...br }), part(geo.torus(0.105, 0.012, 24, 6), '#b9812f', { p: [0, 0, -0.063], ...br }));
   for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; gs.push(part(geo.sphere(0.013, 8, 6), '#e0b565', { p: [Math.cos(a) * (R - 0.035), Math.sin(a) * (R - 0.035), -0.063], ...br })); }

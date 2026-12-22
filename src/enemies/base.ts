@@ -59,6 +59,6 @@ export abstract class Enemy {
     const k = clamp((this.deadT - 1.7) / 0.6); if (k > 0) for (const b of this.rig.list) b.scale.setScalar(Math.max(0.001, 1 - k)); this.rig.root.updateMatrixWorld(true); if (k >= 1) this.remove();
   }
   /** Puts the body back together and returns it to the pool. */
-  remove() { if (this.gone) return; this.gone = true; this.alive = false; const r = this.rig; r.root.removeFromParent(); r.list.forEach((b, i) => { const d = this.def.bones[i]; if (d.parent) r.b[d.parent].add(b); else r.root.add(b); b.position.copy(r.rest[i]); b.quaternion.identity(); b.scale.setScalar(1); }); r.mat.flash.value.setScalar(0); r.mat.glow.value = 1; r.root.scale.setScalar(1); let p = pools.get(this.def); if (!p) pools.set(this.def, (p = [])); p.push(r); this.cleanup(); }
+  remove() { if (this.gone) return; this.gone = true; this.alive = false; const r = this.rig; r.root.removeFromParent(); r.root.visible = true; r.list.forEach((b, i) => { const d = this.def.bones[i]; if (d.parent) r.b[d.parent].add(b); else r.root.add(b); b.position.copy(r.rest[i]); b.quaternion.identity(); b.scale.setScalar(1); }); r.mat.flash.value.setScalar(0); r.mat.glow.value = 1; r.root.scale.setScalar(1); let p = pools.get(this.def); if (!p) pools.set(this.def, (p = [])); p.push(r); this.cleanup(); }
   protected cleanup() {}
 }
