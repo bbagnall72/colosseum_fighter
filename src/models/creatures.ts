@@ -106,7 +106,7 @@ export function healerDef(): RigDef {
 }
 
 /* ---------------- Sky beast: a balsa barrel under Da Vinci's aerial screw ---------------- */
-function helicoid(turns: number, h: number, r0: number, r1: number, inner = 0.02, seg = 60): BufferGeometry {
+export function helicoid(turns: number, h: number, r0: number, r1: number, inner = 0.02, seg = 60): BufferGeometry {
   const p: number[] = [], at = (t: number, k: number) => { const a = t * turns * TAU, r = k ? r0 + (r1 - r0) * t : inner; return [Math.cos(a) * r, t * h - (k ? 0.03 : 0), Math.sin(a) * r]; };
   for (let i = 0; i < seg; i++) { const a = at(i / seg, 0), b = at(i / seg, 1), c = at((i + 1) / seg, 0), e = at((i + 1) / seg, 1); p.push(...a, ...c, ...b, ...c, ...e, ...b); p.push(...a, ...b, ...c, ...c, ...b, ...e); }
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.computeVertexNormals(); return g;
